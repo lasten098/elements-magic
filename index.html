@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>ELEMENTS — Fire & Black Hole</title>
+<style>
+:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#f5f5f7;overscroll-behavior:none}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#video{position:fixed;width:1px;height:1px;left:-10px;top:-10px;opacity:0;pointer-events:none}
+#start{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #444;background:rgba(15,15,18,.9);color:#fff;border-radius:30px;padding:14px 22px;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:3}
+#start:disabled{opacity:.55}
+#status{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.08em;color:#aaa;background:#090909b8;border:1px solid #ffffff18;border-radius:20px;padding:8px 13px;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
+#mode{position:fixed;left:50%;bottom:max(48px,calc(env(safe-area-inset-bottom) + 48px));transform:translateX(-50%);z-index:3;border:1px solid #ffffff30;background:rgba(18,14,10,.82);color:#f4d8ad;border-radius:22px;padding:10px 16px;font:600 11px -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.08em;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+#shape{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.18em;color:#777;text-transform:uppercase}
+#help{position:fixed;right:14px;top:max(14px,env(safe-area-inset-top));font-size:10px;color:#aaa;text-align:right;line-height:1.75;max-width:58vw;background:rgba(8,8,10,.58);border:1px solid #ffffff18;border-radius:12px;padding:9px 11px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+@media(orientation:landscape) and (max-height:500px){#status{top:8px}#shape{bottom:8px}#help{top:8px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas><video id="video" autoplay muted playsinline></video>
+<button id="start">Включить управление жестами</button>
+<div id="status">ELEMENTS · FIRE · ОЖИДАНИЕ</div>
+<button id="mode" type="button">РЕЖИМ: ОГОНЬ</button><div id="shape"></div>
+<div id="help">РАСКРЫТАЯ ЛАДОНЬ — ПОЯВЛЕНИЕ ЧЁРНОЙ ДЫРЫ<br>КУЛАК — СКРЫТЬ ЧЁРНУЮ ДЫРУ<br>ДВИЖЕНИЕ КИСТИ — ВРАЩЕНИЕ<br>PINCH — МАСШТАБ</div>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+const $=id=>document.getElementById(id);
+const canvas=$('scene'), video=$('video'), startBtn=$('start'), statusEl=$('status'), shapeEl=$('shape'), modeBtn=$('mode');
+const isIPad=/iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const coarse=matchMedia('(pointer:coarse)').matches;
+let particleCount=coarse?(isIPad?8000:5500):11000;
+const renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,coarse?(isIPad?1.35:1.2):1.75));
+renderer.setSize(innerWidth,innerHeight,false);
+renderer.setClearColor(0x000000,1);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=0.92;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);
+const composer=new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene,camera));
+const bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.34,.42,1.18);
+bloomPass.threshold=1.18;bloomPass.strength=coarse?.26:.34;bloomPass.radius=.42;
+composer.addPass(bloomPass);composer.addPass(new OutputPass());
+camera.position.set(0,0,13);
+const geometry=new THREE.BufferGeometry();
+let positions=new Float32Array(particleCount*3),targets=new Float32Array(particleCount*3),colors=new Float32Array(particleCount*3);
+const color=new THREE.Color();
+const material=new THREE.PointsMaterial({size:coarse?.052:.043,vertexColors:true,transparent:true,opacity:.94,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true});
+const cloud=new THREE.Points(geometry,material);cloud.visible=false;scene.add(cloud);
+// Отдельный процедурный огонь: несколько живых языков пламени и искры.
+const fireGroup=new THREE.Group();fireGroup.visible=false;fireGroup.position.set(0,-.15,1.15);scene.add(fireGroup);
+const flameTubes=[];
+function makeFlameTongue(width,height,phase,depth){
+ const rings=24,sides=9,verts=(rings+1)*(sides+1),pos=new Float32Array(verts*3),cols=new Float32Array(verts*3),idx=[];
+ const cBase=new THREE.Color(0xff3b08),cMid=new THREE.Color(0xff8a16),cHot=new THREE.Color(0xffef9a);
+ for(let r=0;r<=rings;r++){
+  const u=r/rings, taper=Math.pow(Math.sin(Math.PI*(u*.88+.045)),.72)*(1-u*.72);
+  const col=u<.55?cBase.clone().lerp(cMid,u/.55):cMid.clone().lerp(cHot,(u-.55)/.45);
+  for(let j=0;j<=sides;j++){
+   const k=(r*(sides+1)+j)*3;cols[k]=col.r;cols[k+1]=col.g;cols[k+2]=col.b;
+   const a=j/sides*Math.PI*2;pos[k]=Math.cos(a)*width*taper;pos[k+1]=u*height;pos[k+2]=Math.sin(a)*width*taper*.48;
+  }
+ }
+ for(let r=0;r<rings;r++)for(let j=0;j<sides;j++){const a=r*(sides+1)+j,b=a+sides+1;idx.push(a,b,a+1,b,b+1,a+1)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(cols,3));g.setIndex(idx);
+ const m=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.84,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide});
+ const mesh=new THREE.Mesh(g,m);mesh.userData={width,height,phase,depth,rings,sides};fireGroup.add(mesh);flameTubes.push(mesh);
+}
+makeFlameTongue(.72,4.0,0,0);makeFlameTongue(.48,3.55,1.8,.12);makeFlameTongue(.38,3.2,3.5,-.1);makeFlameTongue(.28,2.7,5.1,.18);makeFlameTongue(.22,2.35,2.7,-.2);
+const sparkCount=420,sparkPos=new Float32Array(sparkCount*3),sparkCols=new Float32Array(sparkCount*3),sparkSeeds=new Float32Array(sparkCount*3);
+for(let i=0;i<sparkCount;i++){sparkSeeds[i*3]=Math.random();sparkSeeds[i*3+1]=Math.random();sparkSeeds[i*3+2]=Math.random();const c=new THREE.Color().setHSL(.075+Math.random()*.045,.95,.55+Math.random()*.35);sparkCols.set([c.r,c.g,c.b],i*3)}
+const sparkGeo=new THREE.BufferGeometry();sparkGeo.setAttribute('position',new THREE.BufferAttribute(sparkPos,3));sparkGeo.setAttribute('color',new THREE.BufferAttribute(sparkCols,3));
+const sparkMat=new THREE.PointsMaterial({size:.055,vertexColors:true,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true});
+const sparks=new THREE.Points(sparkGeo,sparkMat);fireGroup.add(sparks);
+const fireCore=new THREE.Mesh(new THREE.CircleGeometry(.72,48),new THREE.MeshBasicMaterial({color:0xff7a12,transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false}));fireCore.position.set(0,-2.05,.05);fireCore.scale.y=.22;fireGroup.add(fireCore);
+
+// ЧЁРНАЯ ДЫРА: многослойный аккреционный поток с объёмной плазмой и линзированными изображениями.
+// Каждый слой имеет собственную орбитальную скорость, яркость и температурный профиль.
+const blackHoleGroup=new THREE.Group();blackHoleGroup.visible=false;scene.add(blackHoleGroup);
+const diskTilt=new THREE.Group();diskTilt.rotation.x=Math.PI/2-.055;diskTilt.rotation.z=-.012;blackHoleGroup.add(diskTilt);
+const diskVolume=new THREE.Group();diskTilt.add(diskVolume);
+const diskLayers=[];
+const DISK_INNER=1.27, DISK_OUTER=3.62, DISK_SPAN=DISK_OUTER-DISK_INNER;
+
+function makeAccretionAnnulus(inner,outer,segments=480,radial=72,warp=1){
+ const pos=[],uv=[],idx=[];
+ for(let j=0;j<=radial;j++){
+  const v=j/radial,r=inner+(outer-inner)*v;
+  for(let i=0;i<=segments;i++){
+   const u=i/segments,a=u*Math.PI*2+Math.PI;
+   const broad=Math.sin(a*2.0+v*5.2)*.035+Math.sin(a*5.0-v*8.0)*.018;
+   const ripple=(Math.sin(a*11.0+v*18.0)*.55+Math.sin(a*23.0-v*27.0)*.22)*(.018+.055*Math.sin(Math.PI*v))*warp;
+   pos.push(Math.cos(a)*r,Math.sin(a)*r,broad+ripple);
+   uv.push(u,v);
+  }
+ }
+ for(let j=0;j<radial;j++)for(let i=0;i<segments;i++){
+  const a=j*(segments+1)+i,b=a+segments+1;idx.push(a,b,a+1,b,b+1,a+1);
+ }
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ g.setIndex(idx);g.computeVertexNormals();return g;
+}
+
+const diskVertexShader=`
+ uniform float uTime,uSpeed,uSeed,uWarp;
+ varying vec2 vUv;
+ void main(){
+  vUv=uv;
+  vec3 p=position;
+  float a=uv.x*6.2831853+uSeed;
+  float wave1=sin(a*13.0+uv.y*19.0-uTime*uSpeed*1.7);
+  float wave2=sin(a*27.0-uv.y*31.0-uTime*uSpeed*2.3);
+  float wave3=sin(a*5.0+uv.y*8.0-uTime*uSpeed*.7);
+  p.z+=(wave1*.018+wave2*.009+wave3*.025)*uWarp;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
+ }`;
+
+const diskFragmentShader=`
+ precision highp float; varying vec2 vUv;
+ uniform float uTime,uOpacity,uIntensity,uReveal,uHide,uSeed,uSpeed,uInner,uOuter;
+ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
+ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);}
+ float fbm(vec2 p){float v=0.0,a=.5;for(int i=0;i<5;i++){v+=noise(p)*a;p*=2.02;a*=.5;}return v;}
+ void main(){
+  float rad=vUv.y;
+  float radius=mix(uInner,uOuter,rad);
+  float globalRad=clamp((radius-1.27)/2.35,0.0,1.0);
+  // Reveal and disappearance travel radially: inner flow first, outer flow last.
+  float angle=vUv.x*6.2831853+3.14159265;
+  float omega=uSpeed*pow(1.27/max(radius,1.27),1.5);
+  float orbit=angle-uTime*omega;
+  // The transition boundary is irregular and slowly winds with the plasma, never a flat wipe.
+  float frontWobble=(noise(vec2(orbit*2.7+uSeed*3.0,uTime*.13+rad*2.0))-.5)*.060
+                   +sin(orbit*4.5-uTime*.42+uSeed)*.018;
+  float revealMask=1.0-smoothstep(uReveal-.045+frontWobble,uReveal+.045+frontWobble,globalRad);
+  float hideMask=smoothstep(uHide-.045+frontWobble,uHide+.045+frontWobble,globalRad);
+  float visibility=revealMask*hideMask;
+  vec2 p0=vec2(orbit*2.25+uSeed,rad*10.0-uTime*.035*uSpeed);
+  float macro=fbm(p0);
+  float mid=fbm(vec2(orbit*6.8+macro*2.6+uSeed*2.1,rad*31.0-uTime*.16*uSpeed));
+  float fine=fbm(vec2(orbit*16.5+mid*3.0-uSeed*1.7,rad*72.0-uTime*.28*uSpeed));
+  float wisps=fbm(vec2(orbit*27.0+fine*3.8,rad*110.0-uTime*.42*uSpeed));
+  float filaments=smoothstep(.38,.80,macro*.48+mid*.34+fine*.22+wisps*.12);
+  float ridges=pow(clamp(1.0-abs(mid-.52)*3.25,0.0,1.0),2.1);
+  float clumps=pow(max(0.0,sin(orbit*18.0+fine*5.0+uSeed)),9.0)*smoothstep(.08,.72,rad);
+  float hotSpots=pow(max(0.0,sin(orbit*7.0+macro*8.0-uTime*.31*uSpeed+uSeed)),17.0)*smoothstep(.12,.92,rad);
+  float density=clamp(.08+filaments*.70+ridges*.20+clumps*.28+hotSpots*.46,0.0,1.62);
+  float layerEdge=smoothstep(0.0,.10,rad)*(1.0-smoothstep(.87,1.0,rad));
+  float radialTemperature=1.0-smoothstep(1.28,3.62,radius);
+  // A subtle relativistic brightness bias: the approaching side is brighter.
+  float doppler=.78+.42*(.5+.5*cos(orbit-.55));
+  vec3 outerCopper=vec3(.30,.060,.018);
+  vec3 amber=vec3(.86,.285,.065);
+  vec3 gold=vec3(1.38,.76,.34);
+  vec3 whiteHot=vec3(2.15,1.72,1.12);
+  vec3 col=mix(outerCopper,amber,smoothstep(.16,.60,density));
+  col=mix(col,gold,smoothstep(.48,1.02,density)*(.52+.48*radialTemperature));
+  col=mix(col,whiteHot,smoothstep(1.05,1.48,density)*(.22+.78*radialTemperature));
+  float darkLanes=.30+.70*smoothstep(.18,.66,macro*.48+mid*.35+fine*.25);
+  float localAlpha=uOpacity*layerEdge*(.12+density*.66)*darkLanes*visibility;
+  col*=doppler*uIntensity;
+  if(localAlpha<.006)discard;
+  gl_FragColor=vec4(col,localAlpha);
+ }`;
+
+function addDiskLayer({inner,outer,opacity,intensity,speed,seed,offset,warp}){
+ const uniforms={
+  uTime:{value:0},uOpacity:{value:opacity},uIntensity:{value:intensity},
+  uReveal:{value:0},uHide:{value:0},uSeed:{value:seed},uSpeed:{value:speed},
+  uInner:{value:inner},uOuter:{value:outer},uWarp:{value:warp}
+ };
+ const mat=new THREE.ShaderMaterial({uniforms,vertexShader:diskVertexShader,fragmentShader:diskFragmentShader,
+  transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.NormalBlending,toneMapped:true});
+ const mesh=new THREE.Mesh(makeAccretionAnnulus(inner,outer,520,76,warp),mat);
+ mesh.position.z=offset;mesh.userData={baseOpacity:opacity,baseIntensity:intensity,orbitSpeed:speed,inner,outer};
+ diskVolume.add(mesh);diskLayers.push(mesh);return mesh;
+}
+// Three overlapping radial strata: hot fast inner flow, bright middle flow, dim slow outer gas.
+addDiskLayer({inner:1.27,outer:2.43,opacity:.78,intensity:1.13,speed:1.00,seed:.25,offset:.060,warp:1.15});
+addDiskLayer({inner:2.05,outer:3.18,opacity:.62,intensity:.91,speed:.69,seed:1.75,offset:0,warp:1.0});
+addDiskLayer({inner:2.78,outer:3.62,opacity:.48,intensity:.72,speed:.47,seed:3.15,offset:-.065,warp:.82});
+
+// Fine dust: small grains stay close to the disk plane, while gas sprites occupy a thicker volume.
+const dustCount=2200,dustPositions=new Float32Array(dustCount*3),dustColors=new Float32Array(dustCount*3),dustBaseColors=new Float32Array(dustCount*3),dustSeeds=new Float32Array(dustCount*5),dustSizes=new Float32Array(dustCount);
+for(let i=0;i<dustCount;i++){
+ const k=i*3,q=i*5,a=Math.random()*Math.PI*2,r=1.40+Math.pow(Math.random(),.78)*2.22;
+ const spread=.035+Math.pow(Math.random(),1.7)*.22;
+ dustPositions[k]=Math.cos(a)*r;dustPositions[k+1]=Math.sin(a)*r;dustPositions[k+2]=(Math.random()-.5)*spread;
+ dustSeeds[q]=a;dustSeeds[q+1]=r;dustSeeds[q+2]=Math.random()*Math.PI*2;dustSeeds[q+3]=spread;dustSeeds[q+4]=.0018+Math.random()*.0038;
+ dustSizes[i]=.075+Math.random()*.20;
+ const warm=THREE.MathUtils.clamp(1-(r-1.4)/2.3,0,1),c=new THREE.Color().setRGB(.35+.62*warm,.10+.34*warm,.025+.17*warm);
+ dustBaseColors.set([c.r,c.g,c.b],k);dustColors.set([c.r,c.g,c.b],k);
+}
+const dustGeo=new THREE.BufferGeometry();
+dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPositions,3));
+dustGeo.setAttribute('color',new THREE.BufferAttribute(dustColors,3));
+dustGeo.setAttribute('aSize',new THREE.BufferAttribute(dustSizes,1));
+const dustMat=new THREE.ShaderMaterial({uniforms:{uOpacity:{value:.25}},
+ vertexShader:`attribute vec3 color;attribute float aSize;varying vec3 vColor;varying float vFade;void main(){vColor=color;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(aSize*(255.0/max(1.0,-mv.z)),1.0,8.0);vFade=clamp(1.0-(-mv.z/45.0),.18,1.0);}`,
+ fragmentShader:`precision highp float;varying vec3 vColor;varying float vFade;uniform float uOpacity;void main(){vec2 p=gl_PointCoord-vec2(.5);float d=length(p);float grain=.78+.22*sin(p.x*21.0+p.y*17.0+vColor.r*9.0);float a=(1.0-smoothstep(.12,.50,d))*grain*uOpacity*vFade;if(a<.004)discard;gl_FragColor=vec4(vColor*1.20,a);}`,
+ transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
+const dustCloud=new THREE.Points(dustGeo,dustMat);diskVolume.add(dustCloud);
+
+// Soft 3-D gas condensations: irregular translucent clouds, not hard glitter points.
+const gasCount=coarse?760:1120,gasPositions=new Float32Array(gasCount*3),gasColors=new Float32Array(gasCount*3),gasBaseColors=new Float32Array(gasCount*3),gasSeeds=new Float32Array(gasCount*6),gasSizes=new Float32Array(gasCount);
+for(let i=0;i<gasCount;i++){
+ const k=i*3,q=i*6,a=Math.random()*Math.PI*2,r=1.48+Math.pow(Math.random(),.72)*2.12;
+ const spread=.12+Math.pow(Math.random(),1.35)*.58;
+ gasPositions[k]=Math.cos(a)*r;gasPositions[k+1]=Math.sin(a)*r;gasPositions[k+2]=(Math.random()-.5)*spread;
+ gasSeeds[q]=a;gasSeeds[q+1]=r;gasSeeds[q+2]=Math.random()*Math.PI*2;gasSeeds[q+3]=spread;gasSeeds[q+4]=.0009+Math.random()*.0021;gasSeeds[q+5]=Math.random();
+ gasSizes[i]=.22+Math.random()*.52;
+ const warm=THREE.MathUtils.clamp(1-(r-1.45)/2.25,0,1),c=new THREE.Color().setRGB(.24+.54*warm,.075+.24*warm,.018+.095*warm);
+ gasBaseColors.set([c.r,c.g,c.b],k);gasColors.set([c.r,c.g,c.b],k);
+}
+const gasGeo=new THREE.BufferGeometry();gasGeo.setAttribute('position',new THREE.BufferAttribute(gasPositions,3));gasGeo.setAttribute('color',new THREE.BufferAttribute(gasColors,3));gasGeo.setAttribute('aSize',new THREE.BufferAttribute(gasSizes,1));gasGeo.setAttribute('aSeed',new THREE.Float32BufferAttribute(gasSeeds.filter((_,i)=>i%6===5),1));
+const gasMat=new THREE.ShaderMaterial({uniforms:{uOpacity:{value:.18}},
+ vertexShader:`attribute vec3 color;attribute float aSize;attribute float aSeed;varying vec3 vColor;varying float vFade;varying float vSeed;void main(){vColor=color;vSeed=aSeed;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(aSize*(390.0/max(1.0,-mv.z)),2.0,24.0);vFade=clamp(1.0-(-mv.z/42.0),.15,1.0);}`,
+ fragmentShader:`precision highp float;varying vec3 vColor;varying float vFade;varying float vSeed;uniform float uOpacity;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+vSeed*91.7)*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1.0,0.0)),f.x),mix(h(i+vec2(0.0,1.0)),h(i+vec2(1.0,1.0)),f.x),f.y);}void main(){vec2 p=(gl_PointCoord-vec2(.5))*2.0;float cloud=n(p*3.2+vSeed*7.0);float wisps=n(p*7.0-vec2(vSeed*3.0));float d=length(p)+(cloud-.5)*.30+(wisps-.5)*.16;float body=1.0-smoothstep(.24,1.02,d);float internal=.35+.65*smoothstep(.18,.82,cloud*.65+wisps*.35);float a=body*internal*uOpacity*vFade;if(a<.006)discard;gl_FragColor=vec4(vColor*(.78+.55*cloud),a);}`,
+ transparent:true,depthWrite:false,blending:THREE.NormalBlending});
+const gasCloud=new THREE.Points(gasGeo,gasMat);diskVolume.add(gasCloud);
+
+// Hot knots are embedded in the flow; each has its own orbit, flash rhythm and fade.
+const flareCount=280,flareGeo=new THREE.BufferGeometry(),flarePos=new Float32Array(flareCount*3),flareCols=new Float32Array(flareCount*3),flareBaseCols=new Float32Array(flareCount*3),flareSeeds=new Float32Array(flareCount*6);
+for(let i=0;i<flareCount;i++){
+ const k=i*3,q=i*6,a=Math.random()*Math.PI*2,r=1.42+Math.random()*2.13;
+ flarePos[k]=Math.cos(a)*r;flarePos[k+1]=Math.sin(a)*r;flarePos[k+2]=(Math.random()-.5)*.12;
+ flareSeeds[q]=a;flareSeeds[q+1]=r;flareSeeds[q+2]=Math.random()*Math.PI*2;flareSeeds[q+3]=.45+Math.random()*.9;flareSeeds[q+4]=.42+Math.random()*.82;flareSeeds[q+5]=Math.random();
+ const c=new THREE.Color().setRGB(1.0,.52+Math.random()*.40,.20+Math.random()*.35);flareCols.set([c.r,c.g,c.b],k);flareBaseCols.set([c.r,c.g,c.b],k);
+}
+flareGeo.setAttribute('position',new THREE.BufferAttribute(flarePos,3));flareGeo.setAttribute('color',new THREE.BufferAttribute(flareCols,3));
+const flareMat=new THREE.PointsMaterial({size:coarse?.052:.041,vertexColors:true,transparent:true,opacity:.40,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true});
+const flares=new THREE.Points(flareGeo,flareMat);diskVolume.add(flares);
+
+// Event horizon: perfectly black, with only a very restrained warm photon ring.
+const holeCore=new THREE.Mesh(new THREE.SphereGeometry(1.20,88,68),new THREE.MeshBasicMaterial({color:0x000000,depthWrite:true}));
+blackHoleGroup.add(holeCore);
+const photonRing=new THREE.Mesh(new THREE.TorusGeometry(1.225,.008,8,240),new THREE.MeshBasicMaterial({color:0xffd6ad,transparent:true,opacity:.14,depthWrite:false,toneMapped:true}));
+blackHoleGroup.add(photonRing);
+
+// Lensing ribbons are curved, textured copies of the plasma flow, placed behind the horizon.
+// The black sphere depth-masks their central portions, creating the bent upper/lower disk image.
+const lensImages=[];
+function makeLensedImage(sign,baseOpacity,seed){
+ const segments=300,across=52,positions=[],uvs=[],indices=[];
+ for(let i=0;i<=segments;i++){
+  const u=i/segments,x=-1.56+3.12*u;
+  const arch=Math.pow(Math.max(0,Math.sin(Math.PI*u)),.82);
+  const centerY=sign*(.16+1.30*arch);
+  const halfWidth=.055+.215*arch;
+  for(let j=0;j<=across;j++){
+   const v=j/across,offset=(v-.5)*2*halfWidth;
+   positions.push(x,centerY+offset,-.34+sign*.012*Math.sin(u*Math.PI*2));uvs.push(u,v);
+  }
+ }
+ for(let i=0;i<segments;i++)for(let j=0;j<across;j++){const a=i*(across+1)+j,b=a+across+1;indices.push(a,b,a+1,b,b+1,a+1);}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setIndex(indices);g.computeVertexNormals();
+ const mat=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uOpacity:{value:0},uReveal:{value:0},uHide:{value:0},uSeed:{value:seed},uSide:{value:sign}},
+  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`
+   precision highp float;varying vec2 vUv;uniform float uTime,uOpacity,uReveal,uHide,uSeed,uSide;
+   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+uSeed*47.0)*43758.5453);}
+   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);}
+   float fbm(vec2 p){float v=0.0,a=.5;for(int i=0;i<5;i++){v+=noise(p)*a;p*=2.03;a*=.5;}return v;}
+   void main(){
+    float u=vUv.x,v=vUv.y;
+    float edgeV=smoothstep(0.0,.10,v)*(1.0-smoothstep(.90,1.0,v));
+    float edgeU=smoothstep(0.0,.035,u)*(1.0-smoothstep(.965,1.0,u));
+    // Same nested plasma texture as the equatorial disk, seen after gravitational bending.
+    float angle=u*6.2831853+uSeed*2.0-uTime*.32;
+    float macro=fbm(vec2(angle*2.1,v*8.0-uTime*.025));
+    float mid=fbm(vec2(angle*7.0+macro*2.4,v*25.0-uTime*.11));
+    float fine=fbm(vec2(angle*15.0+mid*3.0,v*58.0-uTime*.19));
+    float filaments=smoothstep(.34,.78,macro*.48+mid*.36+fine*.24);
+    float knots=pow(max(0.0,sin(angle*13.0+fine*6.0)),9.0);
+    float density=clamp(.12+filaments*.72+knots*.30,0.0,1.45);
+    float frontWobble=(noise(vec2(u*7.0-uTime*.22,v*4.0+uSeed))-.5)*.070
+                     +sin(u*18.0-uTime*.34+uSeed)*.018;
+    float revealMask=1.0-smoothstep(uReveal-.055+frontWobble,uReveal+.055+frontWobble,v);
+    float hideMask=smoothstep(uHide-.055+frontWobble,uHide+.055+frontWobble,v);
+    float radialTemp=1.0-v;
+    vec3 copper=vec3(.28,.055,.016),amber=vec3(.83,.27,.065),gold=vec3(1.38,.78,.36),whiteHot=vec3(2.0,1.62,1.05);
+    vec3 col=mix(copper,amber,smoothstep(.18,.72,density));
+    col=mix(col,gold,smoothstep(.65,1.10,density));
+    col=mix(col,whiteHot,smoothstep(1.10,1.42,density)*(.25+.75*radialTemp));
+    float darkLanes=.32+.68*smoothstep(.22,.65,macro*.55+mid*.30+fine*.25);
+    float alpha=uOpacity*edgeU*edgeV*(.16+density*.62)*darkLanes*revealMask*hideMask;
+    if(alpha<.006)discard;
+    gl_FragColor=vec4(col,alpha);
+   }`,
+  transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.NormalBlending,toneMapped:true});
+ const mesh=new THREE.Mesh(g,mat);mesh.renderOrder=2;blackHoleGroup.add(mesh);lensImages.push({mesh,baseOpacity});return mesh;
+}
+makeLensedImage(1,.42,.8);
+makeLensedImage(-1,.27,2.4);
+
+let blackHoleActive=false,blackHoleReveal=0,blackHoleHide=0,elementMode='fire';
+function radialParticleMask(radius,show,hide,angle,time){
+ const n=THREE.MathUtils.clamp((radius-DISK_INNER)/DISK_SPAN,0,1);
+ const wobble=.018*Math.sin(angle*4.5-time*.42)+.010*Math.sin(angle*9.0+time*.23);
+ const a=1-THREE.MathUtils.smoothstep(n,show-.045+wobble,show+.045+wobble);
+ const b=THREE.MathUtils.smoothstep(n,hide-.045+wobble,hide+.045+wobble);
+ return a*b;
+}
+function updateBlackHole(t,dt){
+ if(blackHoleActive){blackHoleReveal=Math.min(1,blackHoleReveal+dt*.235);blackHoleHide=0;}
+ else if(blackHoleReveal>0){blackHoleHide=Math.min(1,blackHoleHide+dt*.225);if(blackHoleHide>=.999){blackHoleReveal=0;blackHoleHide=0;}}
+ blackHoleGroup.visible=blackHoleReveal>.002;
+ const s=handScale,brightness=THREE.MathUtils.clamp(.58+s*.24,.62,1.12);
+ blackHoleGroup.scale.setScalar(s);
+ diskVolume.scale.set(1,1,.84+s*.18);
+ diskTilt.rotation.z=-.012+Math.sin(t*.15)*.007;
+ for(const m of diskLayers){
+  const u=m.material.uniforms;
+  u.uTime.value=t;u.uOpacity.value=m.userData.baseOpacity*brightness;
+  u.uIntensity.value=m.userData.baseIntensity*(.92+brightness*.08);
+  u.uReveal.value=blackHoleReveal;u.uHide.value=blackHoleHide;
+ }
+ dustMat.uniforms.uOpacity.value=.23*brightness;
+ gasMat.uniforms.uOpacity.value=.19*brightness;
+ flareMat.opacity=.36*brightness;
+ const span=DISK_SPAN;
+ // Hotspots orbit at radius-dependent Kepler-like speeds and drift gently inward.
+ const fp=flareGeo.attributes.position.array;
+ for(let i=0;i<flareCount;i++){
+  const k=i*3,q=i*6,baseA=flareSeeds[q],baseR=flareSeeds[q+1],phase=flareSeeds[q+2],flashSize=flareSeeds[q+3],speed=flareSeeds[q+4],seed=flareSeeds[q+5];
+  const infall=(t*.0018*speed)%span,r=DISK_INNER+((baseR-DISK_INNER-infall+span)%span);
+  const omega=.78*Math.pow(DISK_INNER/Math.max(DISK_INNER,r),1.5),a=baseA+t*omega;
+  const pulseWave=.5+.5*Math.sin(t*(.48+seed*.42)+phase*5.7);
+  const pulse=Math.pow(Math.max(0,pulseWave),12.0);
+  const shimmer=.76+.24*(.5+.5*Math.sin(t*(.7+speed*.22)+phase*13.0));
+  const visible=radialParticleMask(r,blackHoleReveal,blackHoleHide,a,t);
+  const intensity=(shimmer+pulse*(.7+flashSize*.72))*visible;
+  fp[k]=Math.cos(a)*r;fp[k+1]=Math.sin(a)*r;fp[k+2]=Math.sin(t*.8+phase)*(.045+flashSize*.055);
+  flareCols[k]=flareBaseCols[k]*intensity;flareCols[k+1]=flareBaseCols[k+1]*intensity;flareCols[k+2]=flareBaseCols[k+2]*intensity;
+ }
+ flareGeo.attributes.position.needsUpdate=true;flareGeo.attributes.color.needsUpdate=true;
+ // Fine dust follows the same differential rotation, with slight vertical Brownian-like motion.
+ for(let i=0;i<dustCount;i++){
+  const k=i*3,q=i*5,baseA=dustSeeds[q],baseR=dustSeeds[q+1],phase=dustSeeds[q+2],spread=dustSeeds[q+3],drift=dustSeeds[q+4];
+  const infall=(t*drift)%span,r=DISK_INNER+((baseR-DISK_INNER-infall+span)%span);
+  const omega=.72*Math.pow(DISK_INNER/Math.max(DISK_INNER,r),1.5),a=baseA+t*omega+Math.sin(t*.31+phase)*.012;
+  dustPositions[k]=Math.cos(a)*r;dustPositions[k+1]=Math.sin(a)*r;dustPositions[k+2]=Math.sin(t*(.42+drift*18.0)+phase)*spread;
+  const vis=radialParticleMask(r,blackHoleReveal,blackHoleHide,a,t);
+  dustColors[k]=dustBaseColors[k]*vis;dustColors[k+1]=dustBaseColors[k+1]*vis;dustColors[k+2]=dustBaseColors[k+2]*vis;
+ }
+ dustGeo.attributes.position.needsUpdate=true;dustGeo.attributes.color.needsUpdate=true;
+ // Larger gas condensations have slower, puffing vertical motion and a slight inward drift.
+ for(let i=0;i<gasCount;i++){
+  const k=i*3,q=i*6,baseA=gasSeeds[q],baseR=gasSeeds[q+1],phase=gasSeeds[q+2],spread=gasSeeds[q+3],drift=gasSeeds[q+4];
+  const infall=(t*drift)%span,r=DISK_INNER+((baseR-DISK_INNER-infall+span)%span);
+  const omega=.62*Math.pow(DISK_INNER/Math.max(DISK_INNER,r),1.5),a=baseA+t*omega+Math.sin(t*.22+phase)*.025;
+  gasPositions[k]=Math.cos(a)*r;gasPositions[k+1]=Math.sin(a)*r;
+  gasPositions[k+2]=Math.sin(t*(.28+drift*15.0)+phase)*spread*.64+Math.sin(t*.17+phase*1.7)*spread*.22;
+  const vis=radialParticleMask(r,blackHoleReveal,blackHoleHide,a,t);
+  gasColors[k]=gasBaseColors[k]*vis;gasColors[k+1]=gasBaseColors[k+1]*vis;gasColors[k+2]=gasBaseColors[k+2]*vis;
+ }
+ gasGeo.attributes.position.needsUpdate=true;gasGeo.attributes.color.needsUpdate=true;
+ const holeReveal=THREE.MathUtils.smoothstep(blackHoleReveal,.22,.62)*(1-THREE.MathUtils.smoothstep(blackHoleHide,.84,1.0));
+ photonRing.material.opacity=holeReveal*.16;
+ for(const item of lensImages){
+  const mat=item.mesh.material;mat.uniforms.uTime.value=t;
+  mat.uniforms.uOpacity.value=item.baseOpacity*holeReveal;
+  mat.uniforms.uReveal.value=blackHoleReveal;mat.uniforms.uHide.value=blackHoleHide;
+ }
+}
+function setElementMode(mode){
+ elementMode=mode;fireActive=false;blackHoleActive=false;blackHoleReveal=0;blackHoleHide=0;blackHoleFadeProgress=0;blackHoleGroup.visible=false;
+ modeBtn.textContent=mode==='fire'?'РЕЖИМ: ОГОНЬ':'РЕЖИМ: ЧЁРНАЯ ДЫРА';
+ shapeEl.textContent=mode==='fire'?'FIRE':'BLACK HOLE';
+ statusEl.textContent=mode==='fire'?'РЕЖИМ ОГНЯ':'РЕЖИМ ЧЁРНОЙ ДЫРЫ';
+}
+modeBtn.addEventListener('click',()=>setElementMode(elementMode==='fire'?'blackhole':'fire'));
+
+function updateFire(t){
+ for(const mesh of flameTubes){const {width,height,phase,depth,rings,sides}=mesh.userData,p=mesh.geometry.attributes.position.array;
+  for(let r=0;r<=rings;r++){const u=r/rings,centerX=Math.sin(t*2.15+phase+u*3.2)*(.12+u*.48)+Math.sin(t*3.7+phase)*.07,centerZ=depth+Math.sin(t*1.6+phase+u*4)*.12;
+   const taper=Math.pow(Math.sin(Math.PI*(u*.88+.045)),.72)*(1-u*.72),pulse=1+.13*Math.sin(t*5+phase+u*8);
+   for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,k=(r*(sides+1)+j)*3,rad=width*taper*pulse;p[k]=centerX+Math.cos(a)*rad;p[k+1]=u*height-2.05;p[k+2]=centerZ+Math.sin(a)*rad*.48;}
+  }mesh.geometry.attributes.position.needsUpdate=true;
+ }
+ for(let i=0;i<sparkCount;i++){const k=i*3,seed=sparkSeeds[k],phase=sparkSeeds[k+1]*Math.PI*2,life=(t*.42+seed*3.7)%1; sparkPos[k]=Math.sin(phase+t*1.7)*(.25+life*.95)+Math.sin(i*12.3)*.08;sparkPos[k+1]=-2.0+life*4.9;sparkPos[k+2]=sparkSeeds[k+2]*.7-.35+Math.cos(phase+t)*.12;}
+ sparkGeo.attributes.position.needsUpdate=true;fireCore.material.opacity=.16+.1*(.5+.5*Math.sin(t*7));fireCore.scale.x=.9+.12*Math.sin(t*4);
+}
+let fireActive=false,fireCandidateAt=0,fireReleaseAt=0,fireGestureLatched=false;
+let shapeIndex=0,elapsed=0,handOn=false,handX=.5,handY=.5,handScale=1,handHue=0,paused=false;
+const shapes=['Галактика','Сердце','Сатурн','Цветок','Сфера','Тор','ДНК','Волна','Кристалл','Салют','Вихрь','Атом','Сгусток частиц','Спираль','Двойной тор','Звезда','Планета','Молекула','Кольцо','Клевер','Куб','Бабочка','Бесконечность','Медуза','Октаэдр','Комета'];
+const names=['galaxy','heart','saturn','flower','sphere','torus','dna','wave','crystal','burst','vortex','atom','cloud','helix','doubletorus','star','planet','molecule','ring','clover','cube','butterfly','infinity','jellyfish','octahedron','comet'];
+const randSphere=r=>{const y=Math.random()*2-1,a=Math.random()*Math.PI*2,s=Math.sqrt(1-y*y);return [r*s*Math.cos(a),r*y,r*s*Math.sin(a)]};
+function pointFor(type,i,n){
+ const u=i/n*Math.PI*2,v=Math.random();let x=0,y=0,z=0;
+ if(type==='galaxy'){const arm=i%5,r=Math.sqrt(v)*4.7,a=r*1.7+arm*Math.PI*2/5;x=Math.cos(a)*r;y=(Math.random()-.5)*.55*Math.exp(-r/4);z=Math.sin(a)*r}
+ else if(type==='sphere'){[x,y,z]=randSphere(3.35)}
+ else if(type==='heart'){const t=u*2,xx=16*Math.sin(t)**3,yy=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t),d=Math.sqrt(v);x=xx*d*.19;y=yy*d*.19;z=(Math.random()-.5)*1.2}
+ else if(type==='saturn'){if(i/n<.48)[x,y,z]=randSphere(2);else{const a=Math.random()*Math.PI*2,r=2.8+Math.random()*1.8;x=Math.cos(a)*r;y=(Math.random()-.5)*.12;z=Math.sin(a)*r}}
+ else if(type==='flower'){const a=u*6,r=.8+2.6*Math.abs(Math.sin(a*2.5))*Math.sqrt(v);x=Math.cos(a)*r;y=Math.sin(a)*r;z=(Math.random()-.5)*.45}
+ else if(type==='torus'||type==='doubletorus'){const a=u,b=Math.random()*Math.PI*2,R=type==='torus'?2.35:1.55,r=.72;if(type==='torus'){x=(R+r*Math.cos(b))*Math.cos(a);y=r*Math.sin(b);z=(R+r*Math.cos(b))*Math.sin(a)}else{const q=i%2?0:Math.PI/2;x=(R+r*Math.cos(b))*Math.cos(a+q);y=(R+r*Math.cos(b))*Math.sin(a+q);z=r*Math.sin(b)}}
+ else if(type==='dna'||type==='helix'){const a=u*8*Math.PI+(type==='helix'?Math.sin(u*8*Math.PI)*.2:0),side=i%2?0:Math.PI;x=Math.cos(a+side)*1.65;y=(i/n-.5)*7;z=Math.sin(a+side)*1.65}
+ else if(type==='wave'){x=(Math.random()-.5)*8;z=(Math.random()-.5)*5;y=Math.sin(x*1.25+z)*1.1+Math.cos(z*1.5)*.55}
+ else if(type==='crystal'||type==='cube'){const f=Math.floor(Math.random()*6),a=(Math.random()-.5)*5,b=(Math.random()-.5)*5;if(f===0){x=2.5;y=a;z=b}else if(f===1){x=-2.5;y=a;z=b}else if(f===2){x=a;y=2.5;z=b}else if(f===3){x=a;y=-2.5;z=b}else if(f===4){x=a;y=b;z=2.5}else{x=a;y=b;z=-2.5}}
+ else if(type==='burst'||type==='star'){const q=randSphere(1.1+Math.pow(v,1.8)*3.2);[x,y,z]=q;if(type==='star'){const f=1+.38*Math.cos(Math.atan2(z,x)*5);x*=f;y*=f;z*=f}}
+ else if(type==='vortex'){const a=u*17,r=.25+v*2.5;x=Math.cos(a)*r;y=(v-.5)*7;z=Math.sin(a)*r}
+ else if(type==='atom'){const plane=i%3,a=u*2*Math.PI*2,r=3;if(plane===0){x=Math.cos(a)*r;y=Math.sin(a)*r*.35}else if(plane===1){x=Math.cos(a)*r*.35;z=Math.sin(a)*r}else{y=Math.cos(a)*r;z=Math.sin(a)*r*.35}}
+ else if(type==='cloud'){[x,y,z]=randSphere(4*Math.pow(Math.random(),.38));y*=.78}
+ else if(type==='planet'){if(i/n<.72)[x,y,z]=randSphere(2.1);else{const a=Math.random()*Math.PI*2,r=2.5+Math.random()*1.25;x=Math.cos(a)*r;y=(Math.random()-.5)*.08;z=Math.sin(a)*r}}
+ else if(type==='molecule'){const centers=[[0,0,0],[2.1,1.1,0],[-2.1,1.1,0],[0,-2.1,1.2],[0,2.4,-1.2]];const c=centers[i%centers.length],q=randSphere(.72);x=c[0]+q[0];y=c[1]+q[1];z=c[2]+q[2]}
+ else if(type==='ring'){const a=u,b=Math.random()*Math.PI*2,r=2.8+Math.random()*.12;x=Math.cos(a)*r;y=Math.sin(a)*r;z=Math.sin(b)*.5}
+ else if(type==='clover'){const a=u*4,r=2.1*Math.sin(2*a)**2+Math.random()*.35;x=Math.cos(a)*r;y=Math.sin(a)*r;z=(Math.random()-.5)*.5}
+ else if(type==='butterfly'){const t=u*Math.PI*12,r=Math.exp(Math.cos(t))-2*Math.cos(4*t)-Math.pow(Math.sin(t/12),5);x=Math.sin(t)*r*.78;y=Math.cos(t)*r*.78;z=(Math.random()-.5)*.7+Math.sin(t*2)*.28}
+ else if(type==='infinity'){const t=u*Math.PI*2,d=(Math.random()-.5)*.5;x=3.5*Math.cos(t)/(1+Math.sin(t)**2)+d;y=3.5*Math.sin(t)*Math.cos(t)/(1+Math.sin(t)**2);z=(Math.random()-.5)*.65}
+ else if(type==='jellyfish'){if(i/n<.43){const a=Math.random()*Math.PI*2,r=2*Math.sqrt(Math.random());x=Math.cos(a)*r;y=1.2+Math.sin(a)*r*.48;z=Math.sin(a)*r}else{const strand=i%9,a=strand/9*Math.PI*2,t=Math.random();x=Math.cos(a)*(.35+1.15*t)+Math.sin(t*9+a)*.12;y=1.1-4.4*t;z=Math.sin(a)*(.35+1.15*t)}}
+ else if(type==='octahedron'){const q=randSphere(3.2),sum=Math.abs(q[0])+Math.abs(q[1])+Math.abs(q[2]);x=q[0]*3.2/sum;y=q[1]*3.2/sum;z=q[2]*3.2/sum}
+ else if(type==='comet'){if(i/n<.22){[x,y,z]=randSphere(1.05);x+=2.1}else{const t=Math.random();x=2.1-6*t;y=(Math.random()-.5)*(.18+t*.9);z=(Math.random()-.5)*(.18+t*.9)}}
+ return [x,y,z];
+}
+function setColors(){for(let i=0;i<particleCount;i++){const t=i/particleCount;color.setHSL((.58+t*.24+handHue+1)%1,.82,.62);colors[i*3]=color.r;colors[i*3+1]=color.g;colors[i*3+2]=color.b}geometry.attributes.color.needsUpdate=true}
+function makeShape(){const type=names[shapeIndex];for(let i=0;i<particleCount;i++)targets.set(pointFor(type,i,particleCount),i*3);shapeEl.textContent=shapes[shapeIndex].toUpperCase()}
+function initParticles(){makeShape();positions.set(targets);geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);setColors()}
+initParticles();
+function nextShape(){shapeIndex=(shapeIndex+1)%shapes.length;makeShape()}
+let lastTime=performance.now(),raf=0;
+function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,coarse?(isIPad?1.35:1.2):1.75));renderer.setSize(w,h,false);composer.setSize(w,h)}
+window.addEventListener('resize',resize,{passive:true});window.addEventListener('orientationchange',()=>setTimeout(resize,250),{passive:true});
+function animate(now){raf=requestAnimationFrame(animate);const dt=Math.min(.04,(now-lastTime)/1000);lastTime=now;if(!paused){elapsed+=dt;const p=geometry.attributes.position.array;const follow=1-Math.exp(-dt*25);for(let i=0;i<particleCount;i++){const j=i*3,w=Math.sin(elapsed*1.4+i*.017)*.025;p[j]+=(targets[j]+w-p[j])*follow;p[j+1]+=(targets[j+1]-p[j+1])*follow;p[j+2]+=(targets[j+2]-p[j+2])*follow}geometry.attributes.position.needsUpdate=true;cloud.scale.setScalar(handScale);if(handOn){cloud.rotation.y=handRotX;cloud.rotation.x=handRotY}else{cloud.rotation.y+=(0-cloud.rotation.y)*Math.min(1,dt*1.5);cloud.rotation.x+=(0-cloud.rotation.x)*Math.min(1,dt*1.5);handRotX=cloud.rotation.y;handRotY=cloud.rotation.x;handScale+=(1-handScale)*Math.min(1,dt*2.5)}material.size=(coarse?.052:.043)*(0.9+handScale*.12)}fireGroup.visible=fireActive;if(fireActive)updateFire(elapsed);if(handOn&&elementMode==='blackhole'){blackHoleGroup.rotation.y=handRotX;blackHoleGroup.rotation.x=handRotY}updateBlackHole(elapsed,dt);composer.render()}
+raf=requestAnimationFrame(animate);
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+let landmarker=null,stream=null,detectRAF=0,lastVideoTime=-1,lastFist=0,
+ fistActive=false,fistCandidateAt=0,fistReleaseAt=0,smX=.5,smY=.5,
+ lastColor=0,lastTrackAt=0,controlAnchorX=null,controlAnchorY=null,
+ controlOffsetX=0,controlOffsetY=0,handRotX=0,handRotY=0;
+
+async function start(){
+ startBtn.disabled=true;statusEl.textContent='ЗАГРУЗКА РАСПОЗНАВАНИЯ…';
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Камера требует HTTPS и разрешения Safari.');
+  const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8');
+  const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm');
+  const opts={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:1};
+  try{landmarker=await vision.HandLandmarker.createFromOptions(fileset,{...opts,baseOptions:{...opts.baseOptions,delegate:'GPU'}})}catch(e){landmarker=await vision.HandLandmarker.createFromOptions(fileset,opts)}
+  stream=await navigator.mediaDevices.getUserMedia({video:{frameRate:{ideal:60}}});
+  video.srcObject=stream;await video.play();
+  startBtn.hidden=true;statusEl.textContent='КАМЕРА АКТИВНА · ПОКАЖИТЕ ЛАДОНЬ';
+
+  const loop=now=>{
+   detectRAF=requestAnimationFrame(loop);
+   if(!landmarker||video.readyState<2||video.currentTime===lastVideoTime)return;
+   lastVideoTime=video.currentTime;
+   try{
+    const result=landmarker.detectForVideo(video,now),lm=result.landmarks?.[0];
+    if(!lm){
+     handOn=false;fistActive=false;fistCandidateAt=0;fistReleaseAt=0;
+     lastTrackAt=0;statusEl.textContent='РУКА НЕ ОБНАРУЖЕНА';return;
+    }
+
+    // Исходные нормализованные координаты MediaPipe — без дополнительного
+    // преобразования осей, как в Gesture demo.
+    const pts=lm;
+    const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+    // Кулак определяется по сгибанию пальцев несколькими независимыми признаками.
+    // Это устойчивее к повороту кисти и разному расстоянию до камеры.
+    const fingerTips=[8,12,16,20],fingerPips=[6,10,14,18],fingerMcps=[5,9,13,17];
+    let curledCount=0;
+    for(let i=0;i<4;i++){
+     const tip=pts[fingerTips[i]],pip=pts[fingerPips[i]],mcp=pts[fingerMcps[i]];
+     const tipToMcp=dist(tip,mcp);
+     const pipToMcp=dist(pip,mcp);
+     const tipToWrist=dist(tip,pts[0]);
+     const pipToWrist=dist(pip,pts[0]);
+     const jointCurl=tipToMcp/(pipToMcp||1e-6)<1.38;
+     const wristCurl=tipToWrist<pipToWrist*1.08;
+     if(jointCurl||wristCurl)curledCount++;
+    }
+    // Три согнутых пальца из четырёх — кулак; большой палец не обязателен.
+    const rawFist=curledCount>=3;
+    // Жест огня: четыре пальца вытянуты и собраны вместе, большой палец отведён.
+    let extendedCount=0;
+    for(let i=0;i<4;i++)if(dist(pts[fingerTips[i]],pts[0])>dist(pts[fingerPips[i]],pts[0])*1.10)extendedCount++;
+    const palmWidth=Math.hypot(pts[5].x-pts[17].x,pts[5].y-pts[17].y)||1e-6;
+    const fingersTogether=Math.hypot(pts[8].x-pts[20].x,pts[8].y-pts[20].y)/palmWidth<1.02;
+    const thumbOpen=Math.hypot(pts[4].x-pts[5].x,pts[4].y-pts[5].y)/palmWidth>.72;
+    // Активация чёрной дыры: раскрытая ладонь с разведёнными пальцами.
+    // В отличие от огня, повторное удержание ладони не выключает объект.
+    const rawFireGesture=extendedCount>=3&&fingersTogether&&thumbOpen&&!rawFist;
+    const fingerSpread=Math.hypot(pts[8].x-pts[20].x,pts[8].y-pts[20].y)/palmWidth;
+    const pinchForActivation=dist(pts[4],pts[8])/palmWidth;
+    const rawOpenPalm=extendedCount>=3&&thumbOpen&&fingerSpread>.82&&pinchForActivation>.28&&!rawFist;
+    const activationGesture=elementMode==='blackhole'?rawOpenPalm:rawFireGesture;
+    if(activationGesture){
+     fireReleaseAt=0;if(!fireCandidateAt)fireCandidateAt=now;
+     if(!fireGestureLatched&&now-fireCandidateAt>=(elementMode==='blackhole'?560:420)){
+      if(elementMode==='fire'){fireActive=true;blackHoleActive=false;statusEl.textContent='ОГОНЬ АКТИВИРОВАН'}
+      else if(!blackHoleActive){blackHoleActive=true;fireActive=false;statusEl.textContent='АККРЕЦИОННЫЙ ДИСК ФОРМИРУЕТСЯ'}
+      fireGestureLatched=true;
+     }
+    }else{
+     fireCandidateAt=0;if(fireGestureLatched){if(!fireReleaseAt)fireReleaseAt=now;if(now-fireReleaseAt>=220){fireGestureLatched=false;fireReleaseAt=0}}
+    }
+
+    // Кулак с подтверждением гасит огонь; раскрытая кисть не включает его сама.
+    if(rawFist){
+     if(!fistCandidateAt)fistCandidateAt=now;
+     fistReleaseAt=0;
+     if(!fistActive&&now-fistCandidateAt>=260){
+      fistActive=true;
+      fireActive=false;
+      if(elementMode==='blackhole'){blackHoleActive=false;statusEl.textContent='ЧЁРНАЯ ДЫРА ИСЧЕЗАЕТ'}
+      fireGestureLatched=false;
+      fireCandidateAt=0;
+     }
+    }else{
+     fistCandidateAt=0;
+     if(fistActive){
+      if(!fistReleaseAt)fistReleaseAt=now;
+      if(now-fistReleaseAt>=180){fistActive=false;fistReleaseAt=0}
+     }
+    }
+
+    // Вращение по кончику указательного пальца, как в Gesture demo.
+    // При повторном обнаружении руки опорная точка обновляется без скачка угла.
+    const rawX=lm[8].x,rawY=lm[8].y;
+    if(!handOn){
+     controlAnchorX=rawX;
+     controlAnchorY=rawY;
+     controlOffsetX=elementMode==='blackhole'?blackHoleGroup.rotation.y:handRotX;
+     controlOffsetY=elementMode==='blackhole'?blackHoleGroup.rotation.x:handRotY;
+     smX=rawX;smY=rawY;
+    }
+    const trackDt=lastTrackAt?Math.min(.1,Math.max(.001,(now-lastTrackAt)/1000)):.033;
+    const posAlpha=1-Math.exp(-trackDt*45);
+    smX+=(rawX-smX)*posAlpha;
+    smY+=(rawY-smY)*posAlpha;
+    const rotTargetX=THREE.MathUtils.clamp(controlOffsetX+(controlAnchorX-smX)*2.2,-1.25,1.25);
+    const rotTargetY=THREE.MathUtils.clamp(controlOffsetY+(smY-controlAnchorY)*2.0,-1.1,1.1);
+    const rotAlpha=1-Math.exp(-trackDt*45);
+    handRotX+=(rotTargetX-handRotX)*rotAlpha;
+    handRotY+=(rotTargetY-handRotY)*rotAlpha;
+    handX=.5+handRotX/2.5;
+    handY=.5+handRotY/2.2;
+    const palmCenterX=(lm[0].x+lm[5].x+lm[9].x+lm[13].x+lm[17].x)/5;
+    const palmCenterY=(lm[0].y+lm[5].y+lm[9].y+lm[13].y+lm[17].y)/5;
+    fireGroup.position.x=THREE.MathUtils.clamp((.5-palmCenterX)*5.2,-2.5,2.5);
+    fireGroup.position.y=THREE.MathUtils.clamp((.55-palmCenterY)*4.0,-1.0,1.5)-.15;
+    fireGroup.rotation.z=THREE.MathUtils.clamp((lm[5].y-lm[17].y)*1.6,-.45,.45);
+    lastTrackAt=now;
+    handOn=true;
+
+    // Масштабирование по pinch-жесту: расстояние между большим и указательным пальцами.
+    // Нормализация на ширину ладони уменьшает зависимость от расстояния до камеры.
+    const palmWidth2D=Math.hypot(lm[17].x-lm[5].x,lm[17].y-lm[5].y)||1e-6;
+    const pinchDistance=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y);
+    const pinchRatio=pinchDistance/palmWidth2D;
+
+    // Сведённые пальцы уменьшают объект, разведённые — увеличивают.
+    const targetScale=THREE.MathUtils.clamp(
+     THREE.MathUtils.mapLinear(pinchRatio,.18,.85,.55,2.04),
+     .55,2.04
+    );
+
+    if(!fistActive){
+     const scaleAlpha=1-Math.exp(-trackDt*8);
+     handScale+=(targetScale-handScale)*scaleAlpha;
+     fireGroup.scale.set(0.82+handScale*.18,0.78+handScale*.42,0.82+handScale*.18);
+    }
+    if(now-lastColor>180){handHue=(handX-.5)*.72;setColors();lastColor=now}
+    if(fistActive)statusEl.textContent=elementMode==='blackhole'?'ЧЁРНАЯ ДЫРА ИСЧЕЗАЕТ':'ОГОНЬ ПОГАШЕН';else if(elementMode==='blackhole')statusEl.textContent=blackHoleActive?'ЧЁРНАЯ ДЫРА АКТИВНА':'ПОКАЖИТЕ РАСКРЫТУЮ ЛАДОНЬ';else statusEl.textContent=fireActive?'ОГОНЬ АКТИВЕН':'ПОКАЖИТЕ ЖЕСТ АКТИВАЦИИ';
+   }catch(e){console.warn('Hand tracking frame failed',e)}
+  };
+  detectRAF=requestAnimationFrame(loop);
+ }catch(err){console.error(err);stop();startBtn.hidden=false;startBtn.disabled=false;statusEl.textContent=err.message||'НЕ УДАЛОСЬ ЗАПУСТИТЬ КАМЕРУ'}
+}
+function stop(){cancelAnimationFrame(detectRAF);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(landmarker){landmarker.close();landmarker=null}video.srcObject=null;handOn=false;handScale=1;fistActive=false;fistCandidateAt=0;fistReleaseAt=0;lastTrackAt=0;controlAnchorX=null;controlAnchorY=null;controlOffsetX=0;controlOffsetY=0;handRotX=0;handRotY=0;fireActive=false;blackHoleActive=false;fireCandidateAt=0;fireReleaseAt=0;fireGestureLatched=false;lastVideoTime=-1;startBtn.hidden=false;startBtn.disabled=false;statusEl.textContent='ELEMENTS · FIRE · ОСТАНОВЛЕНО'}
+startBtn.addEventListener('click',start);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stop()});
+window.addEventListener('pagehide',stop);
+</script>
+</body></html>
