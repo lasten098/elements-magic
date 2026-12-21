@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<title>Magic — TSL flare ribbon migration probe</title>
+<style>
+:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#050505;color:#f5f5f5}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050505}
+#app{height:100%;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px)}
+#head{display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
+#status{border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:9px 12px;color:#f4c77f;font-size:12px;font-weight:700;letter-spacing:.025em;background:#101012}
+#desc{border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:8px 12px;color:#aaa;font-size:11px;line-height:1.4;background:#0b0b0d}
+#stages{display:grid;grid-template-rows:1fr 1fr;gap:8px;min-height:0;flex:1}
+.stage{display:flex;flex-direction:column;min-height:0;border:1px solid rgba(255,255,255,.14);border-radius:12px;overflow:hidden;background:#000}
+.stage-title{height:27px;flex:0 0 27px;padding:6px 10px;font-size:10px;font-weight:700;letter-spacing:.08em;color:#d1d1d1;background:#111}
+canvas{display:block;width:100%;height:calc(100% - 27px);min-height:0;touch-action:none}
+#controls{flex:0 0 auto;display:flex;justify-content:center;gap:8px;padding-top:1px}
+button{border:1px solid rgba(255,255,255,.2);background:#151518;color:#fff;border-radius:20px;padding:10px 17px;font:600 12px -apple-system,BlinkMacSystemFont,sans-serif;touch-action:manipulation}
+button:disabled{opacity:.55}#stop[hidden],#start[hidden]{display:none}
+@media (orientation:landscape) and (min-width:800px){#app{padding-left:16px;padding-right:16px}#stages{grid-template-rows:1fr 1fr}.stage-title{height:25px;flex-basis:25px}canvas{height:calc(100% - 25px)}}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three/nodes": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/nodes/Nodes.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="head">
+    <div id="status">ГОТОВ К ПРОВЕРКЕ TSL · FLARE RIBBON</div>
+    <div id="desc">Сверху — исходный GLSL на WebGL, снизу — его перенос на TSL через MeshBasicNodeMaterial. Проверяются та же UV-формула, две плазменные ленты, procedural noise, HDR radiance, alpha и additive blending. Основной index.html не меняется.</div>
+  </div>
+  <div id="stages">
+    <section class="stage"><div class="stage-title">GLSL · WEBGL REFERENCE</div><canvas id="glCanvas"></canvas></section>
+    <section class="stage"><div class="stage-title">TSL · WEBGPU CANDIDATE</div><canvas id="gpuCanvas"></canvas></section>
+  </div>
+  <div id="controls"><button id="start">ЗАПУСТИТЬ СРАВНЕНИЕ</button><button id="stop" hidden>ОСТАНОВИТЬ</button></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import WebGPURenderer from 'three/addons/renderers/webgpu/WebGPURenderer.js';
+import {
+  MeshBasicNodeMaterial, uniform, uv, float, vec3,
+  fract, floor, mix, smoothstep, clamp, exp, pow, sin
+} from 'three/nodes';
+
+const statusEl=document.getElementById('status');
+const descEl=document.getElementById('desc');
+const startBtn=document.getElementById('start');
+const stopBtn=document.getElementById('stop');
+const glCanvas=document.getElementById('glCanvas');
+const gpuCanvas=document.getElementById('gpuCanvas');
+let glRenderer=null,gpuRenderer=null,glScene=null,gpuScene=null,camera=null;
+let glUniforms=null,tslUniforms=null,raf=0,running=false;
+
+// Exact scalar hash and value-noise functions used by sunNoiseGLSL in the source project.
+const glslNoise=`
+float hash31(vec3 p){
+ p=fract(p*0.1031);
+ p+=dot(p,p.yzx+33.33);
+ return fract((p.x+p.y)*p.z);
+}
+float noise3(vec3 p){
+ vec3 i=floor(p),f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ float a=mix(hash31(i),hash31(i+vec3(1.0,0.0,0.0)),f.x);
+ float b=mix(hash31(i+vec3(0.0,1.0,0.0)),hash31(i+vec3(1.0,1.0,0.0)),f.x);
+ float c=mix(hash31(i+vec3(0.0,0.0,1.0)),hash31(i+vec3(1.0,0.0,1.0)),f.x);
+ float d=mix(hash31(i+vec3(0.0,1.0,1.0)),hash31(i+vec3(1.0,1.0,1.0)),f.x);
+ return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
+}`;
+const glslVertex=`varying vec2 vFlareUv;void main(){vFlareUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
+const glslFragment=`
+precision highp float; varying vec2 vFlareUv; uniform float uTime,uPhase,uOpacity,uEvent;
+${glslNoise}
+void main(){
+ float u=vFlareUv.x,v=vFlareUv.y,drift=uTime*.10+uPhase;
+ float c1=.37+.022*sin(u*6.283+drift)+.005*sin(u*31.0-drift);
+ float c2=.63-.020*sin(u*6.283+drift+1.2)+.004*sin(u*27.0+drift);
+ float ribbon=exp(-pow((v-c1)/.026,2.0))+exp(-pow((v-c2)/.024,2.0));
+ float ends=smoothstep(.01,.12,u)*(1.0-smoothstep(.88,.99,u));
+ float gran=noise3(vec3(u*82.0,v*48.0,uTime*.17+uPhase));
+ float density=clamp(ribbon,0.0,1.0)*ends*(.72+.28*gran)*uEvent*.55;
+ vec3 col=mix(vec3(1.35,.55,.18),vec3(4.8,3.65,2.35),pow(gran,2.2)*.56+.18);
+ vec3 radiance=col*density*uOpacity;
+ gl_FragColor=vec4(radiance,density*.42*uOpacity);
+}`;
+
+// TSL equivalents. The nodes preserve the GLSL operation order and constants.
+const hash31TSL=(p)=>{
+  const p0=fract(p.mul(0.1031));
+  const rotated=vec3(p0.y,p0.z,p0.x).add(33.33);
+  const scalar=p0.dot(rotated);
+  const p1=p0.add(vec3(scalar));
+  return fract(p1.x.add(p1.y).mul(p1.z));
+};
+const noise3TSL=(p)=>{
+  const i=floor(p);
+  const f0=fract(p);
+  const f=f0.mul(f0).mul(vec3(3.0).sub(f0.mul(2.0)));
+  const a=mix(hash31TSL(i),hash31TSL(i.add(vec3(1.0,0.0,0.0))),f.x);
+  const b=mix(hash31TSL(i.add(vec3(0.0,1.0,0.0))),hash31TSL(i.add(vec3(1.0,1.0,0.0))),f.x);
+  const c=mix(hash31TSL(i.add(vec3(0.0,0.0,1.0))),hash31TSL(i.add(vec3(1.0,0.0,1.0))),f.x);
+  const d=mix(hash31TSL(i.add(vec3(0.0,1.0,1.0))),hash31TSL(i.add(vec3(1.0,1.0,1.0))),f.x);
+  return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
+};
+
+function makeGeometry(){
+  const g=new THREE.PlaneGeometry(5.6,1.55,84,22);
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const u=g.attributes.uv.getX(i),v=g.attributes.uv.getY(i);
+    p.setZ(i,0.10*Math.sin(u*Math.PI*2.0)+0.035*Math.sin(v*Math.PI*2.0+u*5.0));
+  }
+  p.needsUpdate=true;g.computeVertexNormals();return g;
+}
+function makeCamera(){
+  const c=new THREE.OrthographicCamera(-3.15,3.15,1.65,-1.65,.1,50);
+  c.position.set(0,0,12);c.lookAt(0,0,0);return c;
+}
+function makeGLSLScene(){
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);
+  glUniforms={uTime:{value:0},uPhase:{value:1.15},uOpacity:{value:.92},uEvent:{value:1.0}};
+  const material=new THREE.ShaderMaterial({
+    uniforms:glUniforms,vertexShader:glslVertex,fragmentShader:glslFragment,
+    transparent:true,blending:THREE.AdditiveBlending,premultipliedAlpha:true,
+    depthWrite:false,depthTest:true,toneMapped:false,side:THREE.DoubleSide
+  });
+  const mesh=new THREE.Mesh(makeGeometry(),material);mesh.rotation.z=-.035;scene.add(mesh);return scene;
+}
+function makeTSLScene(){
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);
+  tslUniforms={uTime:uniform(0),uPhase:uniform(1.15),uOpacity:uniform(.92),uEvent:uniform(1.0)};
+  const material=new MeshBasicNodeMaterial();
+  const flareOutput=(()=>{
+    const st=uv(),u=st.x,v=st.y;
+    const drift=tslUniforms.uTime.mul(.10).add(tslUniforms.uPhase);
+    const c1=sin(u.mul(6.283).add(drift)).mul(.022)
+      .add(sin(u.mul(31.0).sub(drift)).mul(.005)).add(.37);
+    const c2=sin(u.mul(6.283).add(drift).add(1.2)).mul(-.020)
+      .add(sin(u.mul(27.0).add(drift)).mul(.004)).add(.63);
+    const r1=v.sub(c1).div(.026),r2=v.sub(c2).div(.024);
+    const ribbon=exp(pow(r1,2.0).mul(-1.0)).add(exp(pow(r2,2.0).mul(-1.0)));
+    const ends=smoothstep(.01,.12,u).mul(float(1.0).sub(smoothstep(.88,.99,u)));
+    const gran=noise3TSL(vec3(u.mul(82.0),v.mul(48.0),tslUniforms.uTime.mul(.17).add(tslUniforms.uPhase)));
+    const density=clamp(ribbon,0.0,1.0).mul(ends)
+      .mul(gran.mul(.28).add(.72)).mul(tslUniforms.uEvent).mul(.55);
+    const palette=mix(vec3(1.35,.55,.18),vec3(4.8,3.65,2.35),pow(gran,2.2).mul(.56).add(.18));
+    const radiance=palette.mul(density).mul(tslUniforms.uOpacity);
+    const alpha=density.mul(.42).mul(tslUniforms.uOpacity);
+    return {radiance,alpha};
+  })();
+  material.colorNode=flareOutput.radiance;
+  material.opacityNode=flareOutput.alpha;
+  material.transparent=true;material.blending=THREE.AdditiveBlending;
+  material.premultipliedAlpha=true;material.depthWrite=false;material.depthTest=true;
+  material.toneMapped=false;material.side=THREE.DoubleSide;
+  const mesh=new THREE.Mesh(makeGeometry(),material);mesh.rotation.z=-.035;scene.add(mesh);return scene;
+}
+function resize(){
+  if(!camera)return;
+  const w=Math.max(1,glCanvas.clientWidth),h=Math.max(1,glCanvas.clientHeight);
+  glRenderer?.setPixelRatio(Math.min(window.devicePixelRatio||1,1.35));
+  gpuRenderer?.setPixelRatio(Math.min(window.devicePixelRatio||1,1.35));
+  glRenderer?.setSize(w,h,false);gpuRenderer?.setSize(w,h,false);
+  const aspect=w/h,halfH=1.65,halfW=halfH*aspect;
+  camera.left=-halfW;camera.right=halfW;camera.top=halfH;camera.bottom=-halfH;camera.updateProjectionMatrix();
+}
+function animate(now){
+  if(!running)return;
+  const t=now*.001;
+  glUniforms.uTime.value=t;tslUniforms.uTime.value=t;
+  try{glRenderer.render(glScene,camera);gpuRenderer.render(gpuScene,camera)}
+  catch(error){fail(error);return}
+  raf=requestAnimationFrame(animate);
+}
+function fail(error){
+  running=false;if(raf)cancelAnimationFrame(raf);raf=0;
+  statusEl.textContent='ОШИБКА TSL / RENDER';
+  descEl.textContent=(error?.stack||error?.message||String(error)).slice(0,1800);
+  startBtn.hidden=false;stopBtn.hidden=true;startBtn.disabled=false;
+}
+async function start(){
+  startBtn.disabled=true;statusEl.textContent='ИНИЦИАЛИЗАЦИЯ GLSL И TSL…';
+  try{
+    if(!navigator.gpu)throw new Error('navigator.gpu отсутствует: WebGPU недоступен в этом браузере.');
+    camera=makeCamera();glScene=makeGLSLScene();gpuScene=makeTSLScene();
+    glRenderer=new THREE.WebGLRenderer({canvas:glCanvas,antialias:false,alpha:false,powerPreference:'high-performance'});
+    glRenderer.outputColorSpace=THREE.SRGBColorSpace;glRenderer.toneMapping=THREE.NoToneMapping;
+    gpuRenderer=new WebGPURenderer({canvas:gpuCanvas,antialias:false,alpha:false,powerPreference:'high-performance'});
+    gpuRenderer.outputColorSpace=THREE.SRGBColorSpace;gpuRenderer.toneMapping=THREE.NoToneMapping;
+    resize();
+    await gpuRenderer.init();
+    // Force both materials to draw once so build/compile errors are visible before animation.
+    glRenderer.render(glScene,camera);gpuRenderer.render(gpuScene,camera);
+    running=true;startBtn.hidden=true;stopBtn.hidden=false;
+    statusEl.textContent='GLSL REFERENCE + TSL CANDIDATE: ПЕРВЫЙ КАДР ВЫВЕДЕН';
+    descEl.textContent='Сравнивайте форму двух лент, движение, тонкие шумовые детали и прозрачное свечение. Это изолированный перенос flareRibbon; в index.html он ещё не подключён.';
+    raf=requestAnimationFrame(animate);
+  }catch(error){fail(error)}
+}
+function disposeScene(scene){
+  if(!scene)return;scene.traverse(o=>{
+    if(o.geometry)o.geometry.dispose();
+    if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}
+  });scene.clear();
+}
+function stop(){
+  running=false;if(raf)cancelAnimationFrame(raf);raf=0;
+  if(glRenderer){try{glRenderer.dispose()}catch(_e){}glRenderer=null;}
+  if(gpuRenderer){try{gpuRenderer.dispose()}catch(_e){}gpuRenderer=null;}
+  disposeScene(glScene);disposeScene(gpuScene);glScene=null;gpuScene=null;camera=null;glUniforms=null;tslUniforms=null;
+  stopBtn.hidden=true;startBtn.hidden=false;startBtn.disabled=false;
+  statusEl.textContent='ПРОВЕРКА ОСТАНОВЛЕНА';
+  descEl.textContent='Ресурсы тестовых рендереров, геометрии и материалов освобождены.';
+}
+startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
+window.addEventListener('resize',resize,{passive:true});window.addEventListener('pagehide',stop);
+</script>
+</body>
+</html>
