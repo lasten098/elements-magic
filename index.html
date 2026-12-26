@@ -1,0 +1,1365 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090e">
+  <meta name="description" content="Процедурный рендерер спиральных галактик для космических обоев высокого разрешения.">
+  <title>Galaxy Studio — генератор космических обоев</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07090e;
+      --panel: rgba(17, 21, 30, .88);
+      --panel-2: #111722;
+      --line: rgba(181, 197, 224, .13);
+      --text: #edf2fb;
+      --muted: #8d9aaf;
+      --accent: #b6c8e8;
+      --accent-strong: #d7e5ff;
+      --good: #8bb9a5;
+      --radius: 18px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 68% 7%, rgba(52, 69, 100, .15), transparent 34rem),
+        radial-gradient(ellipse at 6% 90%, rgba(45, 59, 88, .11), transparent 33rem),
+        var(--bg);
+      color: var(--text);
+    }
+    .shell { max-width: 1440px; margin: 0 auto; padding: 26px clamp(16px, 3vw, 42px) 34px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:28px; }
+    .brand { display:flex; align-items:center; gap:13px; }
+    .brand-mark { width:38px; height:38px; border:1px solid rgba(200,218,248,.26); border-radius:12px; display:grid; place-items:center; background:linear-gradient(145deg, rgba(110,139,190,.22), rgba(19,24,35,.5)); box-shadow:inset 0 1px 0 rgba(255,255,255,.1); }
+    .brand-mark svg { width:21px; height:21px; opacity:.9; }
+    .brand-name { font-size:14px; letter-spacing:.19em; font-weight:650; }
+    .brand-sub { color:var(--muted); font-size:11px; letter-spacing:.08em; margin-top:4px; }
+    .header-note { color:var(--muted); font-size:12px; letter-spacing:.04em; }
+    main { display:grid; grid-template-columns:minmax(0, 1fr) 320px; gap:22px; align-items:start; }
+    .preview-panel, .control-panel { border:1px solid var(--line); background:var(--panel); border-radius:var(--radius); box-shadow:0 20px 70px rgba(0,0,0,.24); backdrop-filter:blur(16px); }
+    .preview-panel { overflow:hidden; min-width:0; }
+    .preview-head { padding:18px 20px 15px; display:flex; justify-content:space-between; align-items:center; gap:14px; border-bottom:1px solid var(--line); }
+    .section-kicker { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.16em; }
+    .preview-title { font-size:15px; font-weight:580; margin-top:5px; }
+    .resolution-pill { border:1px solid var(--line); color:#c6d0e0; padding:7px 10px; border-radius:999px; font-size:11px; white-space:nowrap; background:rgba(255,255,255,.025); }
+    .stage { padding:20px; background:radial-gradient(ellipse at center, rgba(26,33,48,.5), rgba(5,7,11,.15) 70%); }
+    .image-frame { position:relative; overflow:hidden; border-radius:12px; background:#020307; border:1px solid rgba(180,198,230,.12); aspect-ratio:2360/1640; display:grid; place-items:center; }
+    .image-frame img { display:block; width:100%; height:100%; object-fit:contain; }
+    .empty-state { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:9px; color:var(--muted); padding:24px; }
+    .empty-state svg { width:54px; height:54px; color:#71819f; opacity:.8; }
+    .empty-state strong { color:#cbd5e6; font-size:14px; font-weight:550; }
+    .empty-state span { font-size:12px; line-height:1.5; max-width:310px; }
+    .preview-foot { display:flex; justify-content:space-between; gap:14px; padding:0 20px 18px; color:var(--muted); font-size:11px; }
+    .control-panel { padding:20px; }
+    .panel-title { font-size:16px; font-weight:600; margin:5px 0 7px; }
+    .panel-desc { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+    .divider { height:1px; background:var(--line); margin:19px 0; }
+    .field { margin-top:17px; }
+    .field-head { display:flex; justify-content:space-between; gap:12px; margin-bottom:9px; }
+    label { color:#d5deed; font-size:12px; }
+    .field-value { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+    input[type="range"] { display:block; width:100%; accent-color:#b4c6e4; cursor:pointer; }
+    select { width:100%; border:1px solid var(--line); border-radius:10px; background:#111722; color:var(--text); padding:11px 12px; font:inherit; font-size:12px; outline:none; }
+    select:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #9db8e7; outline-offset:3px; }
+    .hint { margin-top:7px; color:#78869b; font-size:10px; line-height:1.5; }
+    .button-stack { display:grid; gap:9px; margin-top:21px; }
+    button { border:0; border-radius:11px; padding:12px 14px; font:inherit; font-size:12px; font-weight:620; cursor:pointer; transition:transform .16s ease, background .16s ease, opacity .16s ease; }
+    button:active:not(:disabled) { transform:translateY(1px); }
+    button:disabled { cursor:not-allowed; opacity:.42; }
+    .primary { color:#101722; background:linear-gradient(135deg,#d9e5f7,#a9bddf); box-shadow:0 7px 24px rgba(134,164,215,.15); }
+    .primary:hover:not(:disabled) { background:linear-gradient(135deg,#edf4ff,#b9ccec); }
+    .secondary { color:#d5deed; background:rgba(255,255,255,.055); border:1px solid var(--line); }
+    .secondary:hover:not(:disabled) { background:rgba(255,255,255,.09); }
+    .progress-wrap { display:none; margin-top:17px; }
+    .progress-wrap.visible { display:block; }
+    .progress-head { display:flex; justify-content:space-between; gap:10px; font-size:10px; color:var(--muted); margin-bottom:8px; }
+    .progress-track { height:5px; border-radius:9px; overflow:hidden; background:rgba(255,255,255,.08); }
+    .progress-bar { height:100%; width:0%; background:linear-gradient(90deg,#8198bd,#d7e4f8); transition:width .12s linear; }
+    .status { min-height:31px; margin-top:10px; font-size:10px; color:var(--muted); line-height:1.5; }
+    .status.error { color:#e4a4a4; }
+    .status.success { color:var(--good); }
+    .technical-note { display:flex; gap:9px; align-items:flex-start; color:#8d9bb0; font-size:10px; line-height:1.55; }
+    .technical-note svg { flex:0 0 14px; width:14px; height:14px; margin-top:1px; }
+    footer { display:flex; justify-content:space-between; gap:18px; color:#657187; font-size:10px; padding:18px 2px 0; }
+    .hidden-renderer { position:fixed; width:1px; height:1px; left:-10px; top:-10px; opacity:0; pointer-events:none; }
+    @media (max-width: 900px) {
+      .shell { padding:18px 16px 26px; }
+      main { grid-template-columns:1fr; }
+      .control-panel { order:-1; }
+      .control-panel { display:grid; grid-template-columns:1fr 1fr; column-gap:20px; }
+      .control-intro, .divider, .button-stack, .progress-wrap, .status, .technical-note { grid-column:1/-1; }
+      .divider { margin:14px 0 4px; }
+      .field { margin-top:13px; }
+      .button-stack { grid-template-columns:1fr 1fr; }
+    }
+    @media (max-width: 560px) {
+      header { margin-bottom:17px; }
+      .header-note { display:none; }
+      .control-panel { display:block; padding:17px; }
+      .field { margin-top:15px; }
+      .stage { padding:10px; }
+      .preview-head { padding:14px; }
+      .preview-foot { padding:0 14px 14px; flex-direction:column; gap:5px; }
+      .button-stack { grid-template-columns:1fr; }
+      footer { flex-direction:column; gap:6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 13.1c2.4-5.8 7.4-8.6 13.7-7.5M3.3 17.1c4.4-4.9 9.5-6.1 16.9-4.1M7.2 20c3.1-2.2 6.5-2.9 10.1-2.2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><circle cx="11.3" cy="11.4" r="1.8" fill="currentColor"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">GALAXY STUDIO</div>
+          <div class="brand-sub">PROCEDURAL WALLPAPER RENDERER</div>
+        </div>
+      </div>
+      <div class="header-note" id="headerNote">Инициализация WebGPU · Volume Ray Marching · PNG</div>
+    </header>
+
+    <main>
+      <section class="preview-panel" aria-label="Предпросмотр изображения">
+        <div class="preview-head">
+          <div>
+            <div class="section-kicker">Canvas / 01</div>
+            <div class="preview-title">Спиральная галактика</div>
+          </div>
+          <div class="resolution-pill" id="previewResolution">2360 × 1640 px</div>
+        </div>
+        <div class="stage">
+          <div class="image-frame">
+            <img id="previewImage" alt="Предпросмотр процедурно отрендеренной спиральной галактики" hidden>
+            <div class="empty-state" id="emptyState">
+              <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><ellipse cx="32" cy="32" rx="25" ry="10" transform="rotate(-22 32 32)" stroke="currentColor" stroke-width="1.2"/><ellipse cx="32" cy="32" rx="16" ry="6" transform="rotate(-22 32 32)" stroke="currentColor" stroke-width="1.2" opacity=".7"/><circle cx="32" cy="32" r="3" fill="currentColor"/><path d="M8 47c12-12 26-18 46-17" stroke="currentColor" stroke-width="1" opacity=".5"/></svg>
+              <strong>Подготавливаем объём галактики</strong>
+              <span>Предпросмотр рассчитывается на GPU. Финальный PNG будет рассчитан через объёмные газовые слои с неоднородными рукавами, тёмными пылевыми полосами и областями звездообразования.</span>
+            </div>
+          </div>
+        </div>
+        <div class="preview-foot">
+          <span>Референсная морфология M51 · наклонный ракурс</span>
+          <span id="previewMeta">Предпросмотр</span>
+        </div>
+      </section>
+
+      <aside class="control-panel" aria-label="Настройки рендера">
+        <div class="control-intro">
+          <div class="section-kicker">Render settings / 02</div>
+          <div class="panel-title">Параметры кадра</div>
+          <p class="panel-desc">Настрой масштаб и наклон галактики. Структура рукавов, пылевые дорожки и звёздные области ориентированы на реальные наблюдения спиральных галактик NASA/Hubble. Объёмный газ рассчитывается на WebGPU.</p>
+          <p class="panel-desc" style="margin-top:8px"><a href="https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-51/" target="_blank" rel="noopener noreferrer" style="color:#b6c8e8;text-decoration:underline;text-underline-offset:3px">Астрономический референс: M51 / Whirlpool Galaxy · NASA/Hubble</a></p>
+        </div>
+        <div class="divider"></div>
+
+        <div class="field">
+          <div class="field-head"><label for="sizeSelect">Разрешение</label></div>
+          <select id="sizeSelect">
+            <option value="2360x1640" selected>iPad Air 11″ · 2360 × 1640</option>
+            <option value="2752x2064">iPad Pro 13″ · 2752 × 2064</option>
+            <option value="2732x2048">iPad Pro 12.9″ · 2732 × 2048</option>
+            <option value="1920x1333">Быстрый тест · 1920 × 1333</option>
+          </select>
+          <div class="hint">Размер итогового PNG. Для других устройств список можно расширить.</div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="scaleRange">Масштаб галактики</label><span class="field-value" id="scaleValue">108%</span></div>
+          <input id="scaleRange" type="range" min="78" max="118" value="108" step="1">
+          <div class="hint">Насколько широко галактика занимает кадр.</div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="tiltRange">Угол над плоскостью диска</label><span class="field-value" id="tiltValue">38°</span></div>
+          <input id="tiltRange" type="range" min="20" max="52" value="38" step="1">
+          <div class="hint">Меньше — ближе к боковому виду; больше — сильнее раскрывает спираль.</div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="colorSelect">Цветовой баланс</label></div>
+          <select id="colorSelect">
+            <option value="natural" selected>Натуральный — холодный газ и тёплое ядро</option>
+            <option value="cool">Холодный — сине-серебристый</option>
+            <option value="warm">Тёплый — янтарный и пыльно-розовый</option>
+          </select>
+        </div>
+
+        <div class="button-stack">
+          <button class="primary" id="renderButton" type="button">Отрендерить изображение</button>
+          <button class="secondary" id="downloadButton" type="button" disabled>Скачать PNG</button>
+          <button class="secondary" id="variationButton" type="button">Другой вариант галактики</button>
+        </div>
+
+        <div class="progress-wrap" id="progressWrap" aria-live="polite">
+          <div class="progress-head"><span id="progressLabel">Подготовка рендера…</span><span id="progressPercent">0%</span></div>
+          <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+        </div>
+        <div class="status" id="statusText" role="status">Проверяем графический ускоритель…</div>
+        <div class="divider"></div>
+        <div class="technical-note">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.2" stroke="currentColor"/><path d="M8 7v4M8 4.7v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          <span>Основной режим использует WebGPU compute-шейдер: полноразмерный volumetric ray marching с 512 выборками на луч, пятиоктавной 3D-турбулентностью, четырёхоктавной мелкомасштабной объёмной структурой и полным интегрированием излучения/поглощения без раннего прерывания по прозрачности. Предпросмотр использует то же число объёмных выборок, но меньший растр. WebGL 2 доступен только для предпросмотра; финальный PNG создаётся исключительно через WebGPU. Это программная трассировка, не аппаратные RT-ядра и не научная симуляция.</span>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      <span>GALAXY STUDIO · Версия 0.8 · WebGPU</span>
+      <span>Для GitHub Pages · WGSL compute · M51 reference morphology · full 3D turbulence · 512-step ray marching · PNG export · WebGL fallback</span>
+    </footer>
+  </div>
+
+<script>
+    const vertexSource = `#version 300 es
+      precision highp float;
+      const vec2 POS[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+      void main(){ gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0); }
+    `;
+
+    const fragmentSource = `#version 300 es
+      precision highp float;
+      precision highp int;
+      uniform vec2 u_resolution;
+      uniform float u_seed;
+      uniform float u_scale;
+      uniform float u_inclination;
+      uniform int u_palette;
+      out vec4 outColor;
+
+      float hash21(vec2 p){
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32 + u_seed * 0.00017);
+        return fract(p.x * p.y);
+      }
+      float noise2(vec2 p){
+        vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+        float a = hash21(i); float b = hash21(i+vec2(1.0,0.0));
+        float c = hash21(i+vec2(0.0,1.0)); float d = hash21(i+vec2(1.0,1.0));
+        return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+      }
+      float fbm(vec2 p){
+        float v = 0.0; float a = 0.5;
+        mat2 m = mat2(1.62, 1.08, -1.08, 1.62);
+        for(int i=0;i<4;i++){ v += a * noise2(p); p = m*p + 0.13; a *= 0.5; }
+        return v;
+      }
+      vec3 starField(vec2 uv){
+        vec2 grid = vec2(155.0, 108.0);
+        vec2 cell = floor(uv * grid);
+        float rnd = hash21(cell + 71.0);
+        vec2 offset = vec2(hash21(cell+12.7), hash21(cell+81.3));
+        vec2 starUv = (cell + 0.18 + 0.64*offset) / grid;
+        vec2 delta = (uv - starUv) * u_resolution;
+        float d = length(delta);
+        float visible = step(0.9965, rnd);
+        float intensity = visible * (0.18 + 0.55*hash21(cell+4.4));
+        float pin = exp(-d*d*0.72) * intensity;
+        float halo = exp(-d*d*0.045) * intensity * 0.08;
+        vec3 tint = mix(vec3(0.48,0.57,0.76), vec3(0.95,0.77,0.63), hash21(cell+2.2));
+        return tint * (pin + halo);
+      }
+      void main(){
+        vec2 uv = gl_FragCoord.xy / u_resolution;
+        float aspect = u_resolution.x / u_resolution.y;
+        vec2 p = (uv - vec2(0.5, 0.5)) * vec2(aspect, 1.0);
+        float rot = -0.22;
+        p = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p;
+        p /= u_scale;
+        vec2 q = vec2(p.x, p.y / max(u_inclination, 0.18));
+
+        float seed = u_seed * 0.0001;
+        float warpX = fbm(q * 2.7 + vec2(seed, -seed * 0.7));
+        float warpY = fbm(q * 2.7 + vec2(17.3 + seed, -9.1));
+        q += (vec2(warpX, warpY) - 0.5) * 0.075;
+        float r = length(q);
+        float theta = atan(q.y, q.x);
+
+        float broad = fbm(q * 3.2 + vec2(seed, -seed * 0.7));
+        float mid = fbm(q * 10.5 + vec2(3.4 + seed, 8.2));
+        float fine = fbm(q * 27.0 + vec2(-5.7, 2.6));
+        float micro = fbm(q * 48.0 + vec2(8.8, -4.1));
+        float phase = theta - log(max(r, 0.055)) * 2.72 + (broad - 0.5) * 0.24 + (mid - 0.5) * 0.105;
+        float signedArmAngle = 0.5 * atan(sin(2.0 * phase), cos(2.0 * phase));
+        float armOffset = signedArmAngle * max(r, 0.12);
+        float armWidth = 0.052 + 0.016 * r;
+        float armSpine = exp(-pow(armOffset / armWidth, 2.0));
+        float armShoulder = exp(-pow(armOffset / (armWidth * 2.55), 2.0));
+        float asymmetry = mix(0.78, 1.18, 0.5 + 0.5 * sin(phase + r * 2.1 + broad * 1.7));
+        float radialProfile = exp(-r * 0.78) * (1.0 - smoothstep(1.62, 2.02, r));
+        float cloudContrast = smoothstep(0.31, 0.82, broad * 0.28 + mid * 0.43 + fine * 0.29);
+        float segmentation = 0.22 + 0.78 * cloudContrast;
+        float clumps = 0.38 + 0.92 * smoothstep(0.28, 0.80, mid * 0.58 + fine * 0.42);
+        float armEdge = smoothstep(0.18, 0.42, r) * (1.0 - smoothstep(1.68, 2.0, r));
+
+        float dustOffset = armOffset + armWidth * 0.58;
+        float dustLane = exp(-pow(dustOffset / (armWidth * 0.32), 2.0));
+        float dustBreakup = smoothstep(0.27, 0.72, broad * 0.55 + fine * 0.45);
+        float dust = radialProfile * dustLane * dustBreakup * armEdge;
+        float secondary = pow(max(0.5 + 0.5 * sin(phase * 5.2 + r * 10.5 + mid * 4.0) - 0.72, 0.0), 2.0)
+          * armShoulder * armEdge * 0.075;
+        float gasDensity = radialProfile * (0.0012 + 0.055 * armShoulder + 0.58 * armSpine + secondary)
+          * segmentation * clumps * asymmetry;
+        gasDensity *= 1.0 - 0.78 * dustLane * dustBreakup;
+
+        vec3 cold = vec3(0.30, 0.39, 0.49);
+        vec3 blue = vec3(0.45, 0.53, 0.62);
+        vec3 rose = vec3(0.74, 0.34, 0.38);
+        vec3 amber = vec3(0.76, 0.65, 0.51);
+        if (u_palette == 1) { cold=vec3(0.27,0.39,0.53); blue=vec3(0.44,0.55,0.65); rose=vec3(0.60,0.49,0.59); amber=vec3(0.77,0.73,0.64); }
+        if (u_palette == 2) { cold=vec3(0.33,0.34,0.44); blue=vec3(0.58,0.45,0.48); rose=vec3(0.76,0.39,0.40); amber=vec3(0.82,0.65,0.48); }
+        vec3 gasColor = mix(amber, blue, smoothstep(0.14, 1.45, r));
+        gasColor = mix(gasColor, cold, smoothstep(1.2, 1.9, r) * 0.45);
+        gasColor *= 0.78 + 0.32 * broad;
+        vec3 col = gasColor * gasDensity * 2.2;
+
+        float hii = pow(max(fine - 0.61, 0.0), 1.65) * armShoulder * armEdge * (0.35 + 0.65 * cloudContrast);
+        float blueClusters = pow(max(mid - 0.67, 0.0), 1.8) * armShoulder * radialProfile * smoothstep(0.36, 0.86, r);
+        float filaments = pow(max(micro - 0.66, 0.0), 1.8) * armShoulder * radialProfile;
+        col += vec3(0.76, 0.31, 0.34) * hii * 1.85;
+        col += vec3(0.39, 0.53, 0.72) * blueClusters * 1.12;
+        col += vec3(0.58, 0.63, 0.69) * filaments * 0.32;
+
+        float bulgeTexture = 0.76 + 0.24 * broad + 0.10 * mid;
+        float bulge = exp(-r * r * 5.8);
+        float core = exp(-r * r * 34.0);
+        col += vec3(0.47, 0.39, 0.32) * bulge * bulgeTexture * 0.22;
+        col += vec3(0.92, 0.79, 0.63) * core * 0.74;
+        col *= 1.0 - 0.58 * dust;
+
+        // Individual stars and compact blue clusters are concentrated along the arms.
+        vec2 cell = floor(q * 150.0);
+        vec2 local = fract(q * 150.0);
+        vec2 offset = 0.12 + 0.76 * vec2(hash21(cell + 12.7), hash21(cell + 81.3));
+        float cellRnd = hash21(cell + 37.1);
+        float starArm = pow(armShoulder, 1.25);
+        float starChance = 0.0010 + 0.025 * starArm * (0.45 + 0.55 * mid);
+        float starPresent = step(cellRnd, starChance);
+        float starD = length(local - offset);
+        float starPin = exp(-starD * starD * 28.0);
+        float starHalo = exp(-starD * starD * 5.8) * 0.055;
+        float starIntensity = 0.20 + 1.15 * pow(hash21(cell + 4.4), 3.7);
+        vec3 starTint = mix(vec3(0.52,0.66,0.86), vec3(0.98,0.82,0.67), hash21(cell + 2.2));
+        col += starTint * (starPin + starHalo) * starPresent * starIntensity * radialProfile * 0.55;
+
+        vec3 bg = vec3(0.0011, 0.0014, 0.0030);
+        col += bg + starField(uv) * 0.72;
+        float grain = (hash21(gl_FragCoord.xy + u_seed) - 0.5) * 0.0012;
+        col += grain;
+        col = max(col, vec3(0.0));
+        col = col / (1.0 + col * 0.38);
+        col = pow(col, vec3(0.94));
+        outColor = vec4(col, 1.0);
+      }
+    `;
+
+  (() => {
+    'use strict';
+
+    const $ = (id) => document.getElementById(id);
+    const ui = {
+      previewImage: $('previewImage'), emptyState: $('emptyState'),
+      previewResolution: $('previewResolution'), previewMeta: $('previewMeta'),
+      sizeSelect: $('sizeSelect'), scaleRange: $('scaleRange'), tiltRange: $('tiltRange'), colorSelect: $('colorSelect'),
+      scaleValue: $('scaleValue'), tiltValue: $('tiltValue'), renderButton: $('renderButton'), downloadButton: $('downloadButton'),
+      variationButton: $('variationButton'), progressWrap: $('progressWrap'), progressLabel: $('progressLabel'),
+      progressPercent: $('progressPercent'), progressBar: $('progressBar'), statusText: $('statusText'),
+      headerNote: $('headerNote')
+    };
+
+    const state = {
+      seed: 38271,
+      finalBlob: null,
+      previewUrl: null,
+      rendering: false,
+      previewReady: false,
+      previewTimer: 0,
+      previewSequence: 0,
+      previewPromise: null,
+      previewNeedsRefresh: false,
+      backend: 'initializing',
+      webgpu: null,
+      webglRenderer: null
+    };
+
+    const PREVIEW_WIDTH = 1120;
+    // Full integration quality is identical in preview and final render.
+    // Preview is spatially smaller only; no volumetric samples are removed.
+    const QUALITY_STEPS = 512;
+    const PREVIEW_STEPS = QUALITY_STEPS;
+    const FINAL_STEPS = QUALITY_STEPS;
+    // Keep each dispatch bounded on mobile GPUs without reducing total samples.
+    const TILE_ROWS = 16;
+
+    // Primary renderer: per-pixel camera rays are intersected with a 3D galaxy volume.
+    // Emission and extinction are integrated along each ray in a WebGPU compute shader.
+    const rayTracingWGSL = /* wgsl */`
+      struct Params {
+        viewport: vec4<f32>,  // width, height, seed, scale
+        render: vec4<f32>,    // inclinationDeg, palette, rowOffset, sampleCount
+      };
+
+      struct RayInterval {
+        nearT: f32,
+        farT: f32,
+        valid: u32,
+        padding: f32,
+      };
+
+      @group(0) @binding(0) var<uniform> u: Params;
+      @group(0) @binding(1) var outputTex: texture_storage_2d<rgba8unorm, write>;
+
+      fn hash3(p: vec3<f32>) -> f32 {
+        let q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+        let d = dot(q, q.yzx + vec3<f32>(33.33));
+        let r = q + vec3<f32>(d);
+        return fract((r.x + r.y) * r.z);
+      }
+
+      fn hash2(p: vec2<f32>) -> f32 {
+        let q = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+        let d = dot(q, q.yzx + vec3<f32>(33.33));
+        let r = q + vec3<f32>(d);
+        return fract((r.x + r.y) * r.z);
+      }
+
+      fn noise3(p: vec3<f32>) -> f32 {
+        let i = floor(p);
+        var f = fract(p);
+        // Quintic fade keeps first and second derivatives continuous between lattice cells.
+        f = f * f * f * (f * (f * 6.0 - vec3<f32>(15.0)) + vec3<f32>(10.0));
+        let c000 = hash3(i + vec3<f32>(0.0, 0.0, 0.0));
+        let c100 = hash3(i + vec3<f32>(1.0, 0.0, 0.0));
+        let c010 = hash3(i + vec3<f32>(0.0, 1.0, 0.0));
+        let c110 = hash3(i + vec3<f32>(1.0, 1.0, 0.0));
+        let c001 = hash3(i + vec3<f32>(0.0, 0.0, 1.0));
+        let c101 = hash3(i + vec3<f32>(1.0, 0.0, 1.0));
+        let c011 = hash3(i + vec3<f32>(0.0, 1.0, 1.0));
+        let c111 = hash3(i + vec3<f32>(1.0, 1.0, 1.0));
+        let z0 = mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y);
+        let z1 = mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y);
+        return mix(z0, z1, f.z);
+      }
+
+      fn noise2(p: vec2<f32>) -> f32 {
+        let i = floor(p);
+        var f = fract(p);
+        f = f * f * f * (f * (f * 6.0 - vec2<f32>(15.0)) + vec2<f32>(10.0));
+        let a = hash2(i);
+        let b = hash2(i + vec2<f32>(1.0, 0.0));
+        let c = hash2(i + vec2<f32>(0.0, 1.0));
+        let d = hash2(i + vec2<f32>(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      fn fbm2(p: vec2<f32>) -> f32 {
+        var q = p;
+        var value = 0.0;
+        var amplitude = 0.5;
+        for (var octave = 0u; octave < 5u; octave = octave + 1u) {
+          value += noise2(q) * amplitude;
+          q = vec2<f32>(q.x * 1.62 - q.y * 1.08 + 11.7, q.x * 1.08 + q.y * 1.62 - 7.3);
+          amplitude *= 0.5;
+        }
+        return value / 0.96875;
+      }
+
+      fn fbm2Fine(p: vec2<f32>) -> f32 {
+        var q = p;
+        var value = 0.0;
+        var amplitude = 0.5;
+        for (var octave = 0u; octave < 4u; octave = octave + 1u) {
+          value += noise2(q) * amplitude;
+          q = vec2<f32>(q.x * 1.71 - q.y * 1.03 + 7.1, q.x * 1.03 + q.y * 1.71 - 5.3);
+          amplitude *= 0.5;
+        }
+        return value / 0.9375;
+      }
+
+      fn fbm3(p: vec3<f32>) -> f32 {
+        // Full five-octave 3D turbulence. No two-octave shortcut in the quality path.
+        var q = p;
+        var value = 0.0;
+        var amplitude = 0.5;
+        for (var octave = 0u; octave < 5u; octave = octave + 1u) {
+          value += noise3(q) * amplitude;
+          q = vec3<f32>(
+            q.x * 1.71 - q.y * 0.82 + q.z * 0.31 + 8.7,
+            q.x * 0.82 + q.y * 1.71 - q.z * 0.27 + 13.1,
+            -q.x * 0.31 + q.y * 0.27 + q.z * 1.71 - 6.4
+          );
+          amplitude *= 0.5;
+        }
+        return value / 0.96875;
+      }
+
+      fn fbm3Fine(p: vec3<f32>) -> f32 {
+        var q = p;
+        var value = 0.0;
+        var amplitude = 0.5;
+        for (var octave = 0u; octave < 4u; octave = octave + 1u) {
+          value += noise3(q) * amplitude;
+          q = vec3<f32>(
+            q.x * 1.87 - q.y * 0.73 + q.z * 0.29 + 4.3,
+            q.x * 0.73 + q.y * 1.87 - q.z * 0.41 - 8.2,
+            -q.x * 0.29 + q.y * 0.41 + q.z * 1.87 + 9.6
+          );
+          amplitude *= 0.48;
+        }
+        return value / 0.910496;
+      }
+
+      fn intersectGalaxyDisk(origin: vec3<f32>, direction: vec3<f32>) -> RayInterval {
+        let halfHeight = 0.38;
+        let diskRadius = 2.02;
+        var tNear = 0.0;
+        var tFar = 1.0e20;
+
+        // Intersect the thin galactic slab first. This avoids wasting samples
+        // in the large empty sphere used by the earlier renderer.
+        if (abs(direction.y) > 1.0e-5) {
+          let y0 = (-halfHeight - origin.y) / direction.y;
+          let y1 = ( halfHeight - origin.y) / direction.y;
+          tNear = max(tNear, min(y0, y1));
+          tFar = min(tFar, max(y0, y1));
+        } else if (abs(origin.y) > halfHeight) {
+          return RayInterval(0.0, 0.0, 0u, 0.0);
+        }
+
+        // Intersect the circular radial boundary in the XZ galactic plane.
+        let a = direction.x * direction.x + direction.z * direction.z;
+        let b = origin.x * direction.x + origin.z * direction.z;
+        let c = origin.x * origin.x + origin.z * origin.z - diskRadius * diskRadius;
+        let discriminant = b * b - a * c;
+        if (a < 1.0e-7 || discriminant <= 0.0) {
+          return RayInterval(0.0, 0.0, 0u, 0.0);
+        }
+
+        let root = sqrt(discriminant);
+        let radialNear = (-b - root) / a;
+        let radialFar = (-b + root) / a;
+        tNear = max(tNear, radialNear);
+        tFar = min(tFar, radialFar);
+
+        if (tFar <= tNear || tFar <= 0.0) {
+          return RayInterval(0.0, 0.0, 0u, 0.0);
+        }
+        return RayInterval(max(tNear, 0.0), tFar, 1u, 0.0);
+      }
+
+      fn backgroundStars(uv: vec2<f32>) -> vec3<f32> {
+        // Sparse field: empty space remains visually quiet.
+        let grid = vec2<f32>(126.0, 86.0);
+        let cell = floor(uv * grid);
+        let chance = hash2(cell + vec2<f32>(71.2, 19.7) + vec2<f32>(u.viewport.z * 0.0001));
+        let offset = vec2<f32>(
+          hash2(cell + vec2<f32>(12.7, 81.3)),
+          hash2(cell + vec2<f32>(44.1, 17.9))
+        );
+        let starUV = (cell + vec2<f32>(0.18) + offset * 0.64) / grid;
+        let delta = (uv - starUV) * vec2<f32>(u.viewport.x, u.viewport.y);
+        let distancePx = length(delta);
+        let visible = select(0.0, 1.0, chance > 0.9990);
+        let strength = visible * (0.12 + 0.38 * hash2(cell + vec2<f32>(3.4, 9.1)));
+        let pin = exp(-distancePx * distancePx * 0.82) * strength;
+        let halo = exp(-distancePx * distancePx * 0.035) * strength * 0.055;
+        let tintMix = hash2(cell + vec2<f32>(2.2, 6.8));
+        let tint = mix(vec3<f32>(0.50, 0.61, 0.76), vec3<f32>(0.90, 0.79, 0.68), tintMix);
+        return tint * (pin + halo);
+      }
+
+      fn toneMap(colorIn: vec3<f32>) -> vec3<f32> {
+        let safeColor = max(colorIn, vec3<f32>(0.0));
+        let mapped = safeColor / (vec3<f32>(1.0) + safeColor);
+        return pow(mapped, vec3<f32>(1.0 / 2.2));
+      }
+
+      @compute @workgroup_size(8, 8, 1)
+      fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+        let pixelY = id.y + u32(u.render.z);
+        if (id.x >= u32(u.viewport.x) || pixelY >= u32(u.viewport.y)) {
+          return;
+        }
+
+        let pixel = vec2<f32>(f32(id.x) + 0.5, f32(pixelY) + 0.5);
+        let uv = pixel / vec2<f32>(u.viewport.x, u.viewport.y);
+        let screen = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+        let aspect = u.viewport.x / u.viewport.y;
+        let inc = clamp(u.render.x, 20.0, 52.0) * 0.01745329252;
+
+        // Camera: slightly above the galactic plane, looking across the disk.
+        let cameraOrigin = vec3<f32>(0.0, sin(inc) * 4.45, cos(inc) * 4.45);
+        let forward = normalize(-cameraOrigin);
+        let cameraRight = vec3<f32>(1.0, 0.0, 0.0);
+        let cameraUp = normalize(cross(cameraRight, forward));
+        let rayDirection = normalize(
+          forward
+          + cameraRight * (screen.x * aspect * 0.50 / u.viewport.w)
+          + cameraUp * (screen.y * 0.50 / u.viewport.w)
+        );
+
+        var radiance = vec3<f32>(0.0);
+        var transmittance = 1.0;
+        let interval = intersectGalaxyDisk(cameraOrigin, rayDirection);
+
+        if (interval.valid == 1u) {
+          let requestedSteps = max(512u, u32(u.render.w));
+          let stepLength = (interval.farT - interval.nearT) / f32(requestedSteps);
+          let jitter = (hash2(pixel + vec2<f32>(u.viewport.z * 0.00013, 29.7)) - 0.5) * 0.36;
+
+          // Integrate the complete ray interval. No opacity early-out or reduced sample cap.
+          for (var sampleIndex = 0u; sampleIndex < requestedSteps; sampleIndex = sampleIndex + 1u) {
+            let sampleT = clamp(interval.nearT + (f32(sampleIndex) + 0.5 + jitter) * stepLength,
+                                interval.nearT, interval.farT);
+
+            let position = cameraOrigin + rayDirection * sampleT;
+            let diskPoint = position.xz;
+            let seedOffset = vec2<f32>(u.viewport.z * 0.000013, -u.viewport.z * 0.000009);
+
+            // Reference-led structure: continuous, disk-locked turbulence rather than
+            // a 3D checker-like cloud field. Broad arms, broken dust lanes and HII knots
+            // are distributed like resolved spiral-galaxy photographs (M51/Hubble).
+            let warpX = noise2(diskPoint * 2.7 + seedOffset);
+            let warpY = noise2(diskPoint * 2.7 + seedOffset + vec2<f32>(17.3, -9.1));
+            let warpedPoint = diskPoint + (vec2<f32>(warpX, warpY) - vec2<f32>(0.5)) * 0.075;
+            let radius = length(warpedPoint);
+            let theta = atan2(warpedPoint.y, warpedPoint.x);
+
+            let broadCloud = fbm2(warpedPoint * 3.2 + seedOffset);
+            let midCloud = fbm2(warpedPoint * 10.5 + seedOffset * 1.7 + vec2<f32>(3.4, 8.2));
+            let fineCloud = fbm2Fine(warpedPoint * 27.0 + seedOffset * 2.4 + vec2<f32>(-5.7, 2.6));
+            let microCloud = noise2(warpedPoint * 48.0 + vec2<f32>(8.8, -4.1));
+
+            // Volumetric turbulence is evaluated in XYZ. This creates depth-dependent
+            // filaments and voids instead of extruding a flat 2D noise map through Y.
+            let volumeSeed = f32(u.viewport.z) * 0.000017;
+            let volumeNoise = fbm3(position * vec3<f32>(3.2, 15.0, 3.2)
+              + vec3<f32>(volumeSeed, 4.7 - volumeSeed, -2.3));
+            let volumeFine = fbm3Fine(position * vec3<f32>(11.0, 34.0, 11.0)
+              + vec3<f32>(8.1 + volumeSeed, -3.7, 5.2));
+            let volumeMicro = noise3(position * vec3<f32>(29.0, 72.0, 29.0)
+              + vec3<f32>(-12.4, 6.8 + volumeSeed, 17.2));
+            let volumeTurbulence = clamp(volumeNoise * 0.56 + volumeFine * 0.34 + volumeMicro * 0.10, 0.025, 0.975);
+            let volumeDensity = 0.44 + 1.12 * smoothstep(0.25, 0.78, volumeTurbulence);
+
+            // Two dominant logarithmic arms, deliberately unequal and locally disrupted.
+            let phaseWarp = (broadCloud - 0.5) * 0.24 + (midCloud - 0.5) * 0.105
+              + (volumeNoise - 0.5) * 0.045;
+            let spiralPhase = theta - log(max(radius, 0.055)) * 2.72 + phaseWarp;
+            let signedArmAngle = 0.5 * atan2(sin(2.0 * spiralPhase), cos(2.0 * spiralPhase));
+            let armOffset = signedArmAngle * max(radius, 0.12);
+            let armWidth = (0.052 + 0.016 * radius) * (0.90 + 0.20 * volumeNoise);
+            let armSpine = exp(-pow(armOffset / armWidth, 2.0));
+            let armShoulder = exp(-pow(armOffset / (armWidth * 2.55), 2.0));
+            let armAsymmetry = mix(0.78, 1.18, 0.5 + 0.5 * sin(spiralPhase + radius * 2.1 + broadCloud * 1.7));
+
+            let radialProfile = exp(-radius * 0.78) * (1.0 - smoothstep(1.62, 2.02, radius));
+            let scaleHeight = (0.030 + 0.095 * exp(-radius * 1.08)) * (0.90 + 0.22 * volumeNoise);
+            let verticalProfile = exp(-pow(abs(position.y) / scaleHeight, 1.22));
+
+            // Irregular cloud complexes break the arms into natural star-forming segments.
+            let cloudContrast = smoothstep(0.31, 0.82, broadCloud * 0.24 + midCloud * 0.38 + fineCloud * 0.25 + volumeTurbulence * 0.13);
+            let armSegmentation = 0.22 + 0.78 * cloudContrast;
+            let clumpContrast = 0.38 + 0.92 * smoothstep(0.28, 0.80, midCloud * 0.58 + fineCloud * 0.42);
+            let armEdge = smoothstep(0.18, 0.42, radius) * (1.0 - smoothstep(1.68, 2.00, radius));
+
+            // Narrow, offset lanes absorb light on the inner edge of each arm.
+            let dustOffset = armOffset + armWidth * 0.58;
+            let dustLane = exp(-pow(dustOffset / (armWidth * 0.32), 2.0));
+            let dustBreakup = smoothstep(0.27, 0.72, broadCloud * 0.43 + fineCloud * 0.37 + volumeFine * 0.20);
+            let dustBranchOffset = armOffset - armWidth * (0.82 + 0.12 * sin(spiralPhase * 2.4 + radius * 7.0));
+            let dustBranchLane = exp(-pow(dustBranchOffset / (armWidth * 0.24), 2.0));
+            let dustBranchMask = smoothstep(0.42, 0.88, radius) * smoothstep(0.24, 0.58, volumeFine);
+            let dustStructure = dustLane * 0.74 + dustBranchLane * dustBranchMask * 0.26;
+            let dustDensity = radialProfile * verticalProfile * dustStructure * dustBreakup * armEdge * (0.76 + 0.30 * volumeNoise);
+
+            let shoulderDensity = 0.055 * armShoulder;
+            let spineDensity = 0.58 * armSpine;
+            let secondaryFilaments = pow(max(0.5 + 0.5 * sin(spiralPhase * 5.2 + radius * 10.5 + midCloud * 4.0) - 0.72, 0.0), 2.0)
+              * armShoulder * armEdge * 0.075;
+            let gasDensity = radialProfile * verticalProfile
+              * (0.0012 + shoulderDensity + spineDensity + secondaryFilaments)
+              * armSegmentation * clumpContrast * armAsymmetry * volumeDensity;
+            let visibleGas = gasDensity * (1.0 - 0.78 * dustStructure * dustBreakup);
+
+            var outerColor = vec3<f32>(0.30, 0.39, 0.49);
+            var middleColor = vec3<f32>(0.45, 0.51, 0.57);
+            var innerColor = vec3<f32>(0.76, 0.65, 0.51);
+            if (u.render.y > 0.5 && u.render.y < 1.5) {
+              outerColor = vec3<f32>(0.27, 0.39, 0.53);
+              middleColor = vec3<f32>(0.44, 0.55, 0.65);
+              innerColor = vec3<f32>(0.77, 0.73, 0.64);
+            } else if (u.render.y >= 1.5) {
+              outerColor = vec3<f32>(0.33, 0.34, 0.44);
+              middleColor = vec3<f32>(0.58, 0.45, 0.48);
+              innerColor = vec3<f32>(0.82, 0.65, 0.48);
+            }
+
+            var gasColor = mix(innerColor, middleColor, smoothstep(0.12, 0.74, radius));
+            gasColor = mix(gasColor, outerColor, smoothstep(0.72, 1.72, radius));
+            gasColor *= 0.78 + 0.32 * broadCloud;
+
+            // Pink H-alpha regions and blue young-star complexes stay patchy, not uniform.
+            let hiiSignal = fineCloud * 0.70 + microCloud * 0.30;
+            let clusterSignal = midCloud * 0.64 + fineCloud * 0.36;
+            let hiiRegions = pow(max(hiiSignal - 0.60, 0.0), 1.9)
+              * armShoulder * armEdge * verticalProfile * (0.30 + 0.70 * cloudContrast) * volumeDensity;
+            let blueClusters = pow(max(clusterSignal - 0.63, 0.0), 2.0)
+              * armShoulder * radialProfile * verticalProfile * smoothstep(0.36, 0.86, radius) * volumeDensity;
+            let fineFilaments = pow(max(microCloud * 0.68 + volumeFine * 0.32 - 0.64, 0.0), 1.8)
+              * armShoulder * radialProfile * verticalProfile * volumeDensity;
+
+            // Old stellar bulge: broad, mottled and warmer than the outer disk.
+            let bulge = exp(-radius * radius * 5.8) * exp(-abs(position.y) / 0.18);
+            let core = exp(-radius * radius * 34.0) * exp(-abs(position.y) / 0.19);
+            let bulgeTexture = 0.76 + 0.24 * broadCloud + 0.10 * midCloud;
+
+            let illumination = 0.82 + 0.18 * clamp(1.0 - radius * 0.30, 0.0, 1.0);
+            let extinction = (visibleGas * 0.026 + dustDensity * 1.72) * stepLength;
+            var emitted = gasColor * visibleGas * stepLength * 3.10 * illumination;
+            emitted += vec3<f32>(0.76, 0.31, 0.34) * hiiRegions * stepLength * 7.2;
+            emitted += vec3<f32>(0.39, 0.53, 0.72) * blueClusters * stepLength * 3.5;
+            emitted += vec3<f32>(0.58, 0.63, 0.69) * fineFilaments * stepLength * 1.1;
+            emitted += vec3<f32>(0.47, 0.39, 0.32) * bulge * bulgeTexture * stepLength * 0.72;
+            emitted += vec3<f32>(0.92, 0.79, 0.63) * core * stepLength * 0.66;
+
+            radiance += transmittance * emitted;
+            transmittance *= exp(-extinction);
+          }
+        }
+
+        // Add a restrained resolved stellar population at the disk mid-plane.
+        // The volume remains responsible for gas and dust depth; this pass supplies sharp stars.
+        if (abs(rayDirection.y) > 1.0e-5) {
+          let planeT = -cameraOrigin.y / rayDirection.y;
+          if (planeT > 0.0) {
+            let planePosition = cameraOrigin + rayDirection * planeT;
+            let diskPoint = planePosition.xz;
+            let diskRadius = length(diskPoint);
+            if (diskRadius < 1.98) {
+              let planeSeed = vec2<f32>(u.viewport.z * 0.000013, -u.viewport.z * 0.000009);
+              let planeMacro = fbm2(diskPoint * 3.2 + planeSeed);
+              let planeMid = fbm2(diskPoint * 10.5 + planeSeed * 1.7 + vec2<f32>(3.4, 8.2));
+              let planeFine = fbm2Fine(diskPoint * 27.0 + planeSeed * 2.4 + vec2<f32>(-5.7, 2.6));
+              let diskTheta = atan2(diskPoint.y, diskPoint.x);
+              let diskPhase = diskTheta - log(max(diskRadius, 0.055)) * 2.72 + (planeMacro - 0.5) * 0.24 + (planeMid - 0.5) * 0.105;
+              let signedArmAngle = 0.5 * atan2(sin(2.0 * diskPhase), cos(2.0 * diskPhase));
+              let armOffset = signedArmAngle * max(diskRadius, 0.12);
+              let armWidth = 0.052 + 0.016 * diskRadius;
+              let planeArmSpine = exp(-pow(armOffset / armWidth, 2.0));
+              let planeArmShoulder = exp(-pow(armOffset / (armWidth * 2.55), 2.0));
+              let starArm = pow(planeArmShoulder, 1.25);
+              let starMask = exp(-diskRadius * 0.68) * (1.0 - smoothstep(1.62, 2.02, diskRadius));
+              let planeDustLane = exp(-pow((armOffset + armWidth * 0.58) / (armWidth * 0.32), 2.0));
+              let planeDust = planeDustLane * smoothstep(0.27, 0.72, planeMacro * 0.55 + planeFine * 0.45);
+              let planeTexture = 0.34 + 0.88 * smoothstep(0.28, 0.82, planeMid * 0.58 + planeFine * 0.42);
+              let planeEmission = starMask * (0.003 + 0.035 * planeArmShoulder + 0.25 * planeArmSpine) * planeTexture * (1.0 - 0.91 * planeDust);
+              let planeKnots = pow(max(planeFine - 0.63, 0.0), 1.8) * planeArmShoulder * starMask;
+              var planeColor = mix(vec3<f32>(0.70, 0.60, 0.48), vec3<f32>(0.47, 0.53, 0.61), smoothstep(0.24, 0.92, diskRadius));
+              planeColor = mix(planeColor, vec3<f32>(0.33, 0.47, 0.64), smoothstep(0.90, 1.68, diskRadius));
+              if (u.render.y > 0.5 && u.render.y < 1.5) {
+                planeColor = mix(planeColor, vec3<f32>(0.43, 0.56, 0.66), 0.30);
+              } else if (u.render.y >= 1.5) {
+                planeColor = mix(planeColor, vec3<f32>(0.67, 0.43, 0.42), 0.28);
+              }
+              radiance += planeColor * planeEmission * 2.15;
+              radiance += vec3<f32>(0.78, 0.34, 0.38) * planeKnots * 0.54;
+
+              let starGrid = vec2<f32>(150.0, 150.0);
+              let starCell = floor(diskPoint * starGrid);
+              let localCell = fract(diskPoint * starGrid);
+              let starOffset = vec2<f32>(
+                0.12 + 0.76 * hash2(starCell + vec2<f32>(13.1, 2.7)),
+                0.12 + 0.76 * hash2(starCell + vec2<f32>(4.9, 71.3))
+              );
+              let cellRandom = hash2(starCell + vec2<f32>(28.4, 16.8));
+              let starChance = 0.0010 + 0.025 * starArm * (0.45 + 0.55 * planeMid);
+              let hasStar = select(0.0, 1.0, cellRandom < starChance);
+              let starDistance = length(localCell - starOffset);
+              let starPin = exp(-starDistance * starDistance * 28.0);
+              let starHalo = exp(-starDistance * starDistance * 5.8) * 0.055;
+              let starIntensity = 0.20 + 1.15 * pow(hash2(starCell + vec2<f32>(5.7, 39.2)), 3.7);
+              let starTint = mix(vec3<f32>(0.52, 0.66, 0.86), vec3<f32>(0.98, 0.82, 0.67), hash2(starCell + vec2<f32>(90.2, 7.1)));
+              radiance += starTint * (starPin + starHalo) * hasStar * starIntensity * starMask * 0.55;
+
+              // Dense, fine-grained old stellar population in the central bulge.
+              let bulgeGrid = vec2<f32>(230.0, 230.0);
+              let bulgeCell = floor(diskPoint * bulgeGrid);
+              let bulgeLocal = fract(diskPoint * bulgeGrid);
+              let bulgeOffset = vec2<f32>(
+                0.14 + 0.72 * hash2(bulgeCell + vec2<f32>(41.3, 5.7)),
+                0.14 + 0.72 * hash2(bulgeCell + vec2<f32>(9.2, 63.1))
+              );
+              let bulgeRandom = hash2(bulgeCell + vec2<f32>(17.9, 28.6));
+              let bulgeChance = (0.0005 + 0.014 * exp(-diskRadius * 2.25));
+              let bulgeStar = select(0.0, 1.0, bulgeRandom < bulgeChance);
+              let bulgeStarDistance = length(bulgeLocal - bulgeOffset);
+              let bulgeStarCore = exp(-bulgeStarDistance * bulgeStarDistance * 36.0);
+              let bulgeStarHalo = exp(-bulgeStarDistance * bulgeStarDistance * 7.0) * 0.035;
+              let bulgeStarColor = mix(vec3<f32>(0.73, 0.68, 0.59), vec3<f32>(0.96, 0.86, 0.72), hash2(bulgeCell + vec2<f32>(22.8, 8.4)));
+              radiance += bulgeStarColor * (bulgeStarCore + bulgeStarHalo) * bulgeStar * exp(-diskRadius * 1.8) * 0.48;
+            }
+          }
+        }
+
+        radiance += transmittance * backgroundStars(uv);
+        let centered = (uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(aspect, 1.0);
+        let vignette = 1.0 - 0.27 * smoothstep(0.38, 1.18, length(centered));
+        radiance *= vignette;
+        let grain = (hash2(pixel + vec2<f32>(u.viewport.z * 0.001, 18.7)) - 0.5) * 0.0015;
+        radiance += vec3<f32>(grain);
+
+        let finalColor = toneMap(radiance * 1.34);
+        textureStore(outputTex, vec2<i32>(i32(id.x), i32(pixelY)), vec4<f32>(finalColor, 1.0));
+      }
+    `;
+
+    function setStatus(message, kind = '') {
+      ui.statusText.textContent = message;
+      ui.statusText.className = 'status' + (kind ? ' ' + kind : '');
+    }
+
+    function getDimensions() {
+      const [width, height] = ui.sizeSelect.value.split('x').map(Number);
+      return { width, height };
+    }
+
+    function getParams(sampleCount = PREVIEW_STEPS) {
+      return {
+        seed: state.seed,
+        scale: Number(ui.scaleRange.value) / 100,
+        inclinationDeg: Number(ui.tiltRange.value),
+        inclination: Math.sin(Number(ui.tiltRange.value) * Math.PI / 180),
+        palette: ({ natural: 0, cool: 1, warm: 2 })[ui.colorSelect.value] ?? 0,
+        sampleCount
+      };
+    }
+
+    function updateLabels() {
+      ui.scaleValue.textContent = ui.scaleRange.value + '%';
+      ui.tiltValue.textContent = ui.tiltRange.value + '°';
+      const d = getDimensions();
+      ui.previewResolution.textContent = `${d.width} × ${d.height} px`;
+    }
+
+    function setPreviewBlob(blob, meta) {
+      const nextUrl = URL.createObjectURL(blob);
+      const oldUrl = state.previewUrl;
+      state.previewUrl = nextUrl;
+      ui.previewImage.src = nextUrl;
+      ui.previewImage.hidden = false;
+      ui.emptyState.hidden = true;
+      ui.previewMeta.textContent = meta;
+      state.previewReady = true;
+      if (oldUrl && oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+    }
+
+    async function initializeWebGPU() {
+      if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') {
+        throw new Error('В этом браузере нет WebGPU API.');
+      }
+      if (!window.isSecureContext) {
+        throw new Error('WebGPU требует защищённого контекста HTTPS (GitHub Pages подходит).');
+      }
+
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) throw new Error('Не удалось получить WebGPU-адаптер.');
+      let device = null;
+      try {
+        device = await adapter.requestDevice();
+        const shaderModule = device.createShaderModule({ code: rayTracingWGSL, label: 'Galaxy volume ray tracing WGSL' });
+        if (typeof shaderModule.getCompilationInfo === 'function') {
+          const compilation = await shaderModule.getCompilationInfo();
+          const errors = compilation.messages.filter((message) => message.type === 'error');
+          if (errors.length) {
+            throw new Error('Ошибка WGSL: ' + errors.map((item) => `строка ${item.lineNum}: ${item.message}`).join(' | '));
+          }
+        }
+
+        device.pushErrorScope('validation');
+        let pipeline = null;
+        let pipelineCreationError = null;
+        try {
+          pipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: shaderModule, entryPoint: 'main' },
+            label: 'Galaxy volume integration pipeline'
+          });
+        } catch (error) {
+          pipelineCreationError = error;
+        }
+        const pipelineError = await device.popErrorScope();
+        if (pipelineCreationError) throw new Error('Не удалось создать WebGPU pipeline: ' + pipelineCreationError.message);
+        if (pipelineError) throw new Error('Не удалось создать WebGPU pipeline: ' + pipelineError.message);
+
+        const uniformBuffer = device.createBuffer({
+          size: 32,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          label: 'Galaxy ray parameters'
+        });
+
+        state.webgpu = { adapter, device, pipeline, uniformBuffer, texture: null, bindGroup: null, width: 0, height: 0 };
+      } catch (error) {
+        if (device) device.destroy();
+        throw error;
+      }
+
+      state.backend = 'webgpu';
+      device.addEventListener('uncapturederror', (event) => {
+        const detail = event.error && event.error.message ? event.error.message : 'неизвестная ошибка GPU';
+        setStatus(`Необработанная ошибка WebGPU: ${detail}`, 'error');
+      });
+      device.lost.then((info) => {
+        if (state.webgpu && state.webgpu.device === device) {
+          state.webgpu = null;
+          state.backend = 'webgl';
+          ui.headerNote.textContent = 'WebGL 2 fallback · только предпросмотр';
+          if (!state.rendering) setStatus(`WebGPU потерял устройство (${info.message || info.reason}). Следующий предпросмотр перейдёт на WebGL 2 fallback; финальный экспорт требует WebGPU.`, 'error');
+        }
+      });
+
+      const info = adapter.info || {};
+      const gpuLabel = [info.vendor, info.architecture].filter(Boolean).join(' · ');
+      ui.headerNote.textContent = `WebGPU Compute · Volumetric Ray Marching${gpuLabel ? ' · ' + gpuLabel : ''}`;
+      setStatus('WebGPU и WGSL-пайплайн готовы. Объёмный ray marching выполняется на GPU.', 'success');
+    }
+
+    function createWebGPUOutput(width, height) {
+      const renderer = state.webgpu;
+      if (!renderer) throw new Error('WebGPU-устройство недоступно.');
+      const limit = renderer.device.limits.maxTextureDimension2D;
+      if (width > limit || height > limit) {
+        throw new Error(`WebGPU ограничивает размер storage-текстуры до ${limit}px. Выбери меньшее разрешение.`);
+      }
+      if (renderer.texture && renderer.width === width && renderer.height === height) return;
+
+      const nextTexture = renderer.device.createTexture({
+        size: { width, height, depthOrArrayLayers: 1 },
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC,
+        label: `Galaxy output ${width}x${height}`
+      });
+      let nextBindGroup;
+      try {
+        nextBindGroup = renderer.device.createBindGroup({
+          layout: renderer.pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: renderer.uniformBuffer } },
+            { binding: 1, resource: nextTexture.createView() }
+          ],
+          label: 'Galaxy output bindings'
+        });
+      } catch (error) {
+        nextTexture.destroy();
+        throw error;
+      }
+      const oldTexture = renderer.texture;
+      renderer.texture = nextTexture;
+      renderer.bindGroup = nextBindGroup;
+      renderer.width = width;
+      renderer.height = height;
+      if (oldTexture) oldTexture.destroy();
+    }
+
+    async function textureToPngBlob(width, height) {
+      const renderer = state.webgpu;
+      if (!renderer || !renderer.texture) throw new Error('Нет готовой WebGPU-текстуры для экспорта.');
+      const { device, texture } = renderer;
+      const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
+      const readbackSize = bytesPerRow * height;
+      if (readbackSize > device.limits.maxBufferSize) {
+        throw new Error(`Буфер чтения PNG (${(readbackSize / 1048576).toFixed(1)} МБ) превышает лимит GPU. Выбери меньшее разрешение.`);
+      }
+
+      const buffer = device.createBuffer({
+        size: readbackSize,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        label: 'Galaxy PNG readback'
+      });
+      let pixels = null;
+      try {
+        // Keep every operation that can fail after allocation inside this finally scope.
+        const encoder = device.createCommandEncoder({ label: 'Galaxy texture readback' });
+        encoder.copyTextureToBuffer(
+          { texture },
+          { buffer, bytesPerRow, rowsPerImage: height },
+          { width, height, depthOrArrayLayers: 1 }
+        );
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        const mapped = new Uint8Array(buffer.getMappedRange());
+        pixels = new Uint8ClampedArray(width * height * 4);
+        const rowBytes = width * 4;
+        for (let row = 0; row < height; row++) {
+          pixels.set(mapped.subarray(row * bytesPerRow, row * bytesPerRow + rowBytes), row * rowBytes);
+        }
+      } finally {
+        if (buffer.mapState === 'mapped') buffer.unmap();
+        buffer.destroy();
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', { alpha: false, willReadFrequently: false });
+      if (!context) throw new Error('Не удалось создать 2D-контекст для сохранения PNG.');
+      context.putImageData(new ImageData(pixels, width, height), 0, 0);
+      return await canvasToBlob(canvas);
+    }
+
+    async function renderWebGPU(width, height, params, onProgress = null) {
+      const renderer = state.webgpu;
+      if (!renderer) throw new Error('WebGPU не инициализирован.');
+      createWebGPUOutput(width, height);
+      const { device, pipeline, uniformBuffer, bindGroup } = renderer;
+      const groupsX = Math.ceil(width / 8);
+      const bandCount = Math.ceil(height / TILE_ROWS);
+
+      const progressTotal = bandCount + 2; // render bands + readback/PNG encode + completion
+      for (let band = 0; band < bandCount; band++) {
+        const rowOffset = band * TILE_ROWS;
+        const bandHeight = Math.min(TILE_ROWS, height - rowOffset);
+        const uniformData = new Float32Array([
+          width, height, params.seed, params.scale,
+          params.inclinationDeg, params.palette, rowOffset, params.sampleCount || PREVIEW_STEPS
+        ]);
+        device.queue.writeBuffer(uniformBuffer, 0, uniformData);
+
+        const encoder = device.createCommandEncoder({ label: `Galaxy ray trace rows ${rowOffset}-${rowOffset + bandHeight}` });
+        const pass = encoder.beginComputePass({ label: 'Volume ray integration' });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.dispatchWorkgroups(groupsX, Math.ceil(bandHeight / 8), 1);
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+        await device.queue.onSubmittedWorkDone();
+
+        if (onProgress) {
+          onProgress(band + 1, progressTotal, band + 1 === bandCount ? 'Завершаем объёмную интеграцию…' : 'Трассируем лучи через газ и пылевые слои…');
+        }
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+
+      if (onProgress) onProgress(bandCount + 1, progressTotal, 'Считываем GPU-текстуру и собираем PNG…');
+      const blob = await textureToPngBlob(width, height);
+      if (onProgress) onProgress(progressTotal, progressTotal, 'PNG полностью собран.');
+      return blob;
+    }
+
+    // WebGL 2 remains only as an explicitly labelled compatibility fallback.
+    function compileShader(gl, type, source) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error('Не удалось создать резервный графический шейдер.');
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const info = gl.getShaderInfoLog(shader) || 'Неизвестная ошибка компиляции.';
+        gl.deleteShader(shader);
+        throw new Error('Ошибка WebGL fallback-шейдера: ' + info);
+      }
+      return shader;
+    }
+
+    function createWebGLFallback(width, height) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const gl = canvas.getContext('webgl2', {
+        alpha: false, antialias: false, depth: false, stencil: false,
+        preserveDrawingBuffer: true, powerPreference: 'high-performance'
+      });
+      if (!gl) throw new Error('WebGPU недоступен, а WebGL 2 fallback также не поддерживается.');
+      const vs = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
+      const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
+      const program = gl.createProgram();
+      if (!program) throw new Error('Не удалось создать WebGL fallback-программу.');
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error('Ошибка связывания WebGL fallback: ' + gl.getProgramInfoLog(program));
+      }
+      gl.useProgram(program);
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.DITHER);
+      const uniforms = {
+        resolution: gl.getUniformLocation(program, 'u_resolution'),
+        seed: gl.getUniformLocation(program, 'u_seed'),
+        scale: gl.getUniformLocation(program, 'u_scale'),
+        inclination: gl.getUniformLocation(program, 'u_inclination'),
+        palette: gl.getUniformLocation(program, 'u_palette')
+      };
+      state.webglRenderer = { canvas, gl, program, vao, uniforms, vs, fs };
+      state.backend = 'webgl';
+      ui.headerNote.textContent = 'WebGL 2 fallback · только предпросмотр';
+      setStatus('WebGPU недоступен. Включён совместимый WebGL 2 режим; объёмная трассировка в нём отключена.', 'error');
+      return state.webglRenderer;
+    }
+
+    function ensureWebGLRenderer(width, height) {
+      const renderer = state.webglRenderer || createWebGLFallback(width, height);
+      if (renderer.gl.isContextLost()) throw new Error('WebGL-контекст потерян. Перезагрузи страницу.');
+      renderer.canvas.width = width;
+      renderer.canvas.height = height;
+      const limit = renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE);
+      if (width > limit || height > limit) {
+        throw new Error(`WebGL fallback ограничивает размер до ${limit}px. Выбери меньшее разрешение.`);
+      }
+      return renderer;
+    }
+
+    function configureWebGLFallback(renderer, params) {
+      const { gl, canvas, uniforms } = renderer;
+      gl.useProgram(renderer.program);
+      gl.bindVertexArray(renderer.vao);
+      gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
+      gl.uniform1f(uniforms.seed, params.seed);
+      gl.uniform1f(uniforms.scale, params.scale);
+      gl.uniform1f(uniforms.inclination, params.inclination);
+      gl.uniform1i(uniforms.palette, params.palette);
+    }
+
+    function drawWebGLFallback(renderer, y, height) {
+      const { gl, canvas } = renderer;
+      gl.viewport(0, y, canvas.width, height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    function canvasToBlob(canvas) {
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Браузер не смог сохранить PNG. Попробуй уменьшить разрешение.')), 'image/png');
+      });
+    }
+
+    function updateProgress(done, total, label) {
+      const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
+      ui.progressWrap.classList.add('visible');
+      ui.progressBar.style.width = pct + '%';
+      ui.progressPercent.textContent = pct + '%';
+      ui.progressLabel.textContent = label;
+    }
+
+    async function renderWebGLImage(width, height, params, onProgress = null) {
+      const renderer = ensureWebGLRenderer(width, height);
+      configureWebGLFallback(renderer, params);
+      const bandCount = Math.ceil(height / TILE_ROWS);
+      const progressTotal = bandCount + 1;
+      for (let band = 0; band < bandCount; band++) {
+        const y = band * TILE_ROWS;
+        const bandHeight = Math.min(TILE_ROWS, height - y);
+        drawWebGLFallback(renderer, y, bandHeight);
+        if (renderer.gl.isContextLost()) throw new Error('WebGL-контекст потерян во время рендера.');
+        const glError = renderer.gl.getError();
+        if (glError !== renderer.gl.NO_ERROR) throw new Error(`Ошибка WebGL fallback: код ${glError}.`);
+        if (onProgress) onProgress(band + 1, progressTotal, 'Совместимый WebGL 2 рендер…');
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const blob = await canvasToBlob(renderer.canvas);
+      if (onProgress) onProgress(progressTotal, progressTotal, 'PNG полностью собран.');
+      return blob;
+    }
+
+    function releaseWebGPU() {
+      const renderer = state.webgpu;
+      state.webgpu = null;
+      if (!renderer) return;
+      try { if (renderer.texture) renderer.texture.destroy(); } catch (_) { /* device may already be lost */ }
+      try { renderer.uniformBuffer.destroy(); } catch (_) { /* device may already be lost */ }
+      try { renderer.device.destroy(); } catch (_) { /* device may already be lost */ }
+    }
+
+    async function renderImage(width, height, params, onProgress = null, requireFullQuality = false) {
+      if (requireFullQuality && (state.backend !== 'webgpu' || !state.webgpu)) {
+        throw new Error('Финальный рендер максимального качества требует WebGPU. WebGL fallback доступен только для предварительного просмотра; упрощённый PNG не будет выдан.');
+      }
+      if (state.backend === 'webgpu' && state.webgpu) {
+        try {
+          return await renderWebGPU(width, height, params, onProgress);
+        } catch (webgpuError) {
+          console.error('WebGPU render failed:', webgpuError);
+          releaseWebGPU();
+          state.backend = 'webgl';
+          ui.headerNote.textContent = 'WebGL 2 fallback · только предпросмотр';
+          setStatus(`WebGPU runtime-сбой: ${webgpuError.message || webgpuError}. WebGL 2 оставлен только для предпросмотра.`, 'error');
+          if (requireFullQuality) {
+            throw new Error(`Полный рендер отменён: WebGPU завершился с ошибкой (${webgpuError.message || webgpuError}). Сниженная версия вместо него не экспортируется.`);
+          }
+          if (onProgress) onProgress(0, 1, 'Переходим к резервному предпросмотру…');
+          try {
+            const fallbackBlob = await renderWebGLImage(width, height, params, onProgress);
+            setStatus('Предпросмотр создан через WebGL 2 fallback. Для финального PNG требуется исправно работающий WebGPU.', 'warning');
+            return fallbackBlob;
+          } catch (fallbackError) {
+            throw new Error(`Не сработали оба рендерера. WebGPU: ${webgpuError.message || webgpuError}. WebGL: ${fallbackError.message || fallbackError}.`);
+          }
+        }
+      }
+      return renderWebGLImage(width, height, params, onProgress);
+    }
+
+    async function renderPreview() {
+      if (state.rendering) return;
+      const sequence = ++state.previewSequence;
+      try {
+        const dims = getDimensions();
+        const width = PREVIEW_WIDTH;
+        const height = Math.round(width * dims.height / dims.width);
+        const params = getParams(PREVIEW_STEPS);
+        const blob = await renderImage(width, height, params);
+        if (sequence !== state.previewSequence || state.rendering) return;
+        setPreviewBlob(blob, state.backend === 'webgpu' ? 'Предпросмотр · WebGPU volumetric ray marching' : 'Предпросмотр · WebGL 2 fallback');
+        if (state.backend === 'webgpu') setStatus(`WebGPU готов. Предпросмотр и финальный рендер используют одинаковые ${QUALITY_STEPS} выборок на луч; предпросмотр отличается только разрешением.`, 'success');
+      } catch (error) {
+        if (sequence === state.previewSequence) setStatus(error.message || 'Не удалось создать предпросмотр.', 'error');
+      }
+    }
+
+    function startPreview() {
+      if (state.rendering) return Promise.resolve();
+      if (state.previewPromise) {
+        state.previewNeedsRefresh = true;
+        return state.previewPromise;
+      }
+      const task = renderPreview();
+      const tracked = task.finally(() => {
+        if (state.previewPromise === tracked) state.previewPromise = null;
+        if (state.previewNeedsRefresh && !state.rendering) {
+          state.previewNeedsRefresh = false;
+          startPreview();
+        }
+      });
+      state.previewPromise = tracked;
+      return tracked;
+    }
+
+    function schedulePreview() {
+      window.clearTimeout(state.previewTimer);
+      state.previewTimer = window.setTimeout(() => { startPreview(); }, 180);
+    }
+
+    function invalidateFinal() {
+      state.finalBlob = null;
+      ui.downloadButton.disabled = true;
+      if (state.previewReady) {
+        ui.previewMeta.textContent = 'Предпросмотр · есть несохранённые настройки';
+        schedulePreview();
+      }
+    }
+
+    async function renderFinal() {
+      if (state.rendering) return;
+      state.rendering = true;
+      window.clearTimeout(state.previewTimer);
+      state.previewSequence++;
+      state.previewNeedsRefresh = false;
+      state.finalBlob = null;
+      ui.renderButton.disabled = true;
+      ui.variationButton.disabled = true;
+      ui.downloadButton.disabled = true;
+      ui.sizeSelect.disabled = true;
+      ui.scaleRange.disabled = true;
+      ui.tiltRange.disabled = true;
+      ui.colorSelect.disabled = true;
+      if (state.previewPromise) {
+        setStatus('Завершаем текущий предпросмотр перед финальной трассировкой…');
+        try { await state.previewPromise; } catch (_) { /* preview failure is handled in renderPreview */ }
+      }
+      ui.progressWrap.classList.add('visible');
+      updateProgress(0, 1, 'Подготавливаем GPU…');
+      setStatus('Подготавливаем финальный WebGPU рендер максимального качества…');
+
+      try {
+        const dims = getDimensions();
+        const params = getParams(FINAL_STEPS);
+        const blob = await renderImage(dims.width, dims.height, params, updateProgress, true);
+
+        state.finalBlob = blob;
+        setPreviewBlob(blob, `Финальный PNG · ${(blob.size / 1024 / 1024).toFixed(1)} МБ`);
+        ui.downloadButton.disabled = false;
+        updateProgress(1, 1, 'Готово');
+        const method = `WebGPU volume ray marching · ${FINAL_STEPS} samples · full quality`;
+        setStatus(`Готово: ${dims.width} × ${dims.height} px · ${method}. Можно скачать PNG.`, 'success');
+      } catch (error) {
+        updateProgress(0, 1, 'Ошибка рендера · проверь настройки и повтори попытку');
+        setStatus(error.message || 'Во время рендера произошла ошибка.', 'error');
+        ui.downloadButton.disabled = true;
+      } finally {
+        state.rendering = false;
+        ui.renderButton.disabled = false;
+        ui.variationButton.disabled = false;
+        ui.sizeSelect.disabled = false;
+        ui.scaleRange.disabled = false;
+        ui.tiltRange.disabled = false;
+        ui.colorSelect.disabled = false;
+      }
+    }
+
+    function downloadPng() {
+      if (!state.finalBlob) return;
+      const url = URL.createObjectURL(state.finalBlob);
+      const anchor = document.createElement('a');
+      const { width, height } = getDimensions();
+      anchor.href = url;
+      anchor.download = `galaxy-wallpaper-${width}x${height}.png`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+
+    function scheduleVariation() {
+      state.seed = Math.floor(Math.random() * 900000) + 100000;
+      invalidateFinal();
+      if (!state.previewReady) startPreview();
+      setStatus('Создан новый seed: изменятся форма газовых облаков, неоднородность и звёздные области.');
+    }
+
+    ui.scaleRange.addEventListener('input', () => { updateLabels(); invalidateFinal(); });
+    ui.tiltRange.addEventListener('input', () => { updateLabels(); invalidateFinal(); });
+    ui.colorSelect.addEventListener('change', invalidateFinal);
+    ui.sizeSelect.addEventListener('change', () => { updateLabels(); invalidateFinal(); });
+    ui.renderButton.addEventListener('click', renderFinal);
+    ui.downloadButton.addEventListener('click', downloadPng);
+    ui.variationButton.addEventListener('click', scheduleVariation);
+
+    async function initialize() {
+      updateLabels();
+      try {
+        await initializeWebGPU();
+      } catch (webgpuError) {
+        console.warn('WebGPU initialization failed:', webgpuError);
+        try {
+          createWebGLFallback(PREVIEW_WIDTH, Math.round(PREVIEW_WIDTH * 1640 / 2360));
+        } catch (webglError) {
+          setStatus(`${webgpuError.message} ${webglError.message}`, 'error');
+          ui.renderButton.disabled = true;
+          ui.variationButton.disabled = true;
+          return;
+        }
+      }
+      await startPreview();
+    }
+
+    window.addEventListener('beforeunload', () => {
+      if (state.webgpu) {
+        if (state.webgpu.texture) state.webgpu.texture.destroy();
+        state.webgpu.uniformBuffer.destroy();
+        state.webgpu.device.destroy();
+      }
+      if (state.previewUrl && state.previewUrl.startsWith('blob:')) URL.revokeObjectURL(state.previewUrl);
+    }, { once: true });
+
+    initialize();
+  })();
+
+  </script>
+</body>
+</html>
